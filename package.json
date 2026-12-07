@@ -13,7 +13,8 @@
     "test": "TZ=America/New_York vitest run",
     "test:watch": "TZ=America/New_York vitest",
     "build-seed": "tsx scripts/build-seed.ts",
-    "gen-icons": "node scripts/gen-icons.mjs"
+    "gen-icons": "node scripts/gen-icons.mjs",
+    "deploy": "bash scripts/deploy.sh"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.2.8",

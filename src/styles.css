@@ -515,6 +515,15 @@ select:focus {
   border-radius: 0 0 3px 3px;
   background: var(--text);
 }
+.tab-dot {
+  position: absolute;
+  top: 7px;
+  left: calc(50% + 9px);
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--danger);
+}
 
 /* ---------- plan editor ---------- */
 .day-editor {
@@ -864,6 +873,10 @@ select:focus {
   font-size: 13.5px;
   line-height: 1.5;
   margin: 0 0 12px;
+}
+.settings-note.alert {
+  color: var(--danger);
+  font-weight: 600;
 }
 .btn {
   display: inline-block;

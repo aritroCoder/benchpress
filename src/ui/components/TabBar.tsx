@@ -14,7 +14,16 @@ const ICONS: Record<Tab, string> = {
     'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm7-3 2 1-1.5 3-2.3-.4a7 7 0 0 1-1.7 1l-.5 2.4h-4l-.5-2.4a7 7 0 0 1-1.7-1L6.5 16 5 13l2-1-2-1 1.5-3 2.3.4a7 7 0 0 1 1.7-1L11 5h4l.5 2.4a7 7 0 0 1 1.7 1l2.3-.4L21 11z',
 }
 
-export function TabBar({ tab, onSelect }: { tab: Tab; onSelect: (t: Tab) => void }) {
+export function TabBar({
+  tab,
+  onSelect,
+  settingsDot = false,
+}: {
+  tab: Tab
+  onSelect: (t: Tab) => void
+  /** warning dot on the Settings tab (e.g. cloud backup needs attention) */
+  settingsDot?: boolean
+}) {
   return (
     <nav className="tabbar">
       {TABS.map((t) => (
@@ -29,6 +38,7 @@ export function TabBar({ tab, onSelect }: { tab: Tab; onSelect: (t: Tab) => void
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
             <path d={ICONS[t]} />
           </svg>
+          {t === 'settings' && settingsDot && <span className="tab-dot" />}
           <span>{LABELS[t]}</span>
         </motion.button>
       ))}

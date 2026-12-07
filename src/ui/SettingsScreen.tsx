@@ -10,6 +10,15 @@ import {
   validateImport,
 } from '../db/repo'
 import { isoLocalDate } from '../domain/dates'
+import {
+  applyDriveRestore,
+  backupNow,
+  connectDrive,
+  disconnectDrive,
+  fetchRemoteBackup,
+  getDriveState,
+  reconnectDrive,
+} from '../backup/autoBackup'
 
 function downloadJson(data: unknown, filename: string) {
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
@@ -28,6 +37,7 @@ export function SettingsScreen() {
   const fileRef = useRef<HTMLInputElement>(null)
   const weekCount = useLiveQuery(() => db.weeks.count(), [])
   const lastExport = useLiveQuery(() => getLastExportAt(), [])
+  const drive = useLiveQuery(() => getDriveState(), [])
 
   useEffect(() => {
     void navigator.storage?.persisted?.().then(setPersisted)
@@ -61,6 +71,72 @@ export function SettingsScreen() {
     } catch (e) {
       setStatus(e instanceof Error ? e.message : 'import failed')
     }
+  }
+
+  /** Fetch + apply the Drive backup; `preConfirmed` skips the confirm (connect flow already asked). */
+  const runDriveRestore = async (preConfirmed: boolean) => {
+    const r = await fetchRemoteBackup()
+    if (!r) {
+      setStatus('No backup found in Drive.')
+      return
+    }
+    const when = r.exportedAtMs ? ` (${isoLocalDate(new Date(r.exportedAtMs))})` : ''
+    if (!preConfirmed && !window.confirm(`Replace ALL current data with ${r.weeks.length} weeks from the Drive backup${when}?`))
+      return
+    // same safety net as file import: local download of current data before replacing
+    downloadJson(await exportData(), `benchpress-pre-restore-backup-${isoLocalDate(new Date())}.json`)
+    await applyDriveRestore(r)
+    setStatus(`Restored ${r.weeks.length} weeks from Drive.`)
+  }
+
+  const doConnect = async () => {
+    setStatus('')
+    try {
+      const remote = await connectDrive()
+      if (!remote) {
+        await backupNow()
+        setStatus('Connected. First backup uploaded.')
+        return
+      }
+      const when = remote.exportedAtMs ? isoLocalDate(new Date(remote.exportedAtMs)) : 'an unknown date'
+      if (
+        window.confirm(
+          `Found a Drive backup from ${when}.\n\nOK — restore it onto this device (replaces current data).\nCancel — keep this device's data (the Drive backup will be overwritten).`,
+        )
+      ) {
+        await runDriveRestore(true)
+      } else {
+        await backupNow()
+        setStatus("Connected. Drive backup replaced with this device's data.")
+      }
+    } catch (e) {
+      setStatus(e instanceof Error ? e.message : 'connect failed')
+    }
+  }
+
+  const doDriveRestore = async () => {
+    setStatus('')
+    try {
+      await runDriveRestore(false)
+    } catch (e) {
+      setStatus(e instanceof Error ? e.message : 'restore failed')
+    }
+  }
+
+  const doReconnect = async () => {
+    setStatus('')
+    try {
+      await reconnectDrive()
+      setStatus('Reconnected.')
+    } catch (e) {
+      setStatus(e instanceof Error ? e.message : 'sign-in failed')
+    }
+  }
+
+  const doDisconnect = async () => {
+    if (!window.confirm('Stop backing up to Google Drive? The existing backup stays in your Drive.')) return
+    await disconnectDrive()
+    setStatus('Cloud backup off.')
   }
 
   const doReset = async () => {
@@ -98,6 +174,46 @@ export function SettingsScreen() {
             e.target.value = ''
           }}
         />
+      </section>
+
+      <section className="settings-group">
+        <h2>Cloud backup</h2>
+        {drive?.connected ? (
+          <>
+            <p className="settings-note">
+              Auto backup to Google Drive is on — changes upload automatically.{' '}
+              {drive.lastBackupAtMs > 0
+                ? `Last backup: ${new Date(drive.lastBackupAtMs).toLocaleString()}`
+                : 'First backup pending.'}
+            </p>
+            {drive.needsSignIn ? (
+              <>
+                <p className="settings-note alert">Backup is paused — Google sign-in needed.</p>
+                <button type="button" className="btn primary" onClick={() => void doReconnect()}>
+                  Reconnect
+                </button>
+              </>
+            ) : (
+              drive.lastError && <p className="settings-note alert">Last attempt failed: {drive.lastError}</p>
+            )}
+            <button type="button" className="btn" onClick={() => void doDriveRestore()}>
+              Restore from Drive…
+            </button>
+            <button type="button" className="btn" onClick={() => void doDisconnect()}>
+              Disconnect
+            </button>
+          </>
+        ) : (
+          <>
+            <p className="settings-note">
+              Back up automatically to your Google Drive (hidden app folder). Sign in once — on a new device, sign in
+              with the same account to restore everything.
+            </p>
+            <button type="button" className="btn primary" onClick={() => void doConnect()}>
+              Connect Google Drive
+            </button>
+          </>
+        )}
       </section>
 
       <section className="settings-group">

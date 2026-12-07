@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { motion } from 'motion/react'
+import { useLiveQuery } from 'dexie-react-hooks'
 import { ensureRolledOver, ensureSeeded } from '../db/repo'
+import { getDriveState, startAutoBackup } from '../backup/autoBackup'
 import { setTodayOverride, todayDate } from '../domain/dates'
 import { TABS, TabBar, type Tab } from './components/TabBar'
 import { TodayScreen } from './TodayScreen'
@@ -17,6 +19,8 @@ export function App() {
   const [ready, setReady] = useState(false)
   const [tab, setTab] = useState<Tab>(tabFromHash)
   const prevTabIdx = useRef(TABS.indexOf(tabFromHash()))
+  const drive = useLiveQuery(() => getDriveState(), [])
+  const backupBroken = !!drive?.connected && (drive.needsSignIn || drive.lastError != null)
 
   useEffect(() => {
     let cancelled = false
@@ -27,6 +31,7 @@ export function App() {
       }
       await ensureSeeded()
       await ensureRolledOver(todayDate())
+      startAutoBackup()
       if (!cancelled) setReady(true)
     })()
     // app left open across a Sunday → roll over on return
@@ -78,7 +83,7 @@ export function App() {
           {tab === 'settings' && <SettingsScreen />}
         </motion.div>
       </main>
-      <TabBar tab={tab} onSelect={select} />
+      <TabBar tab={tab} onSelect={select} settingsDot={backupBroken} />
     </div>
   )
 }

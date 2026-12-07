@@ -5,6 +5,8 @@ import { VitePWA } from 'vite-plugin-pwa'
 
 export default defineConfig({
   base: '/',
+  // README + the Google OAuth client origin both assume this port
+  server: { port: 5199 },
   plugins: [
     react(),
     VitePWA({
