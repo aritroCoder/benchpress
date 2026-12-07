@@ -101,4 +101,4 @@ Vite · React + TypeScript (strict) · Dexie (IndexedDB) with `useLiveQuery` · 
 
 ## Design
 
-Porcelain light theme — warm paper background, ink text, a single terracotta accent used only for meaning (progression, today, top-of-range). Motion is deliberately restrained: short GPU-only transitions, with the progression moment as the one flourish.
+Dark uses the original charcoal and lime palette. Light uses a warm paper background, ink text, and terracotta accents. Choose either in Settings, or use System to follow the device appearance. Motion uses short GPU-only transitions.

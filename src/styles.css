@@ -1,5 +1,30 @@
 :root {
   /* Opt out of Chrome's automatic color inversion in both app themes. */
+  color-scheme: only dark;
+  --bg: #0a0a0b;
+  --surface: #151517;
+  --surface-2: #1e1e22;
+  --border: #29292e;
+  --border-strong: #484852;
+  --control: #777780;
+  --text: #f4f4f5;
+  --muted: #8d8d96;
+  --accent: #c8f542;
+  --accent-dim: rgba(200, 245, 66, 0.14);
+  --accent-glow: rgba(200, 245, 66, 0.28);
+  --danger: #ff5d5d;
+  --success: #83d6a9;
+  --on-fill: #131400;
+  --active-fill: var(--accent);
+  --on-active-fill: var(--on-fill);
+  --shadow: 0 1px 2px rgb(0 0 0 / 20%), 0 6px 20px -12px rgb(0 0 0 / 40%);
+  --radius: 16px;
+  --sans: 'Inter Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --tabbar-h: 60px;
+  --chips-h: 64px;
+}
+
+:root[data-theme='light'] {
   color-scheme: only light;
   --bg: #faf7f2;
   --surface: #ffffff;
@@ -17,30 +42,9 @@
   --danger: #b42318;
   --success: #2f6b4a;
   --on-fill: #fff;
+  --active-fill: var(--text);
+  --on-active-fill: var(--bg);
   --shadow: 0 1px 2px rgba(32, 29, 26, 0.05), 0 6px 20px -12px rgba(32, 29, 26, 0.12);
-  --radius: 16px;
-  --sans: 'Inter Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --tabbar-h: 60px;
-  --chips-h: 64px;
-}
-
-:root[data-theme='dark'] {
-  color-scheme: only dark;
-  --bg: #171411;
-  --surface: #221e1a;
-  --surface-2: #2d2722;
-  --border: #413831;
-  --border-strong: #67584d;
-  --control: #978575;
-  --text: #f8efe5;
-  --muted: #c6b7a8;
-  --accent: #f0a07a;
-  --accent-dim: rgba(240, 160, 122, 0.12);
-  --accent-glow: rgba(240, 160, 122, 0.35);
-  --danger: #ff9186;
-  --success: #83d6a9;
-  --on-fill: var(--bg);
-  --shadow: 0 1px 2px rgb(0 0 0 / 20%), 0 6px 20px -12px rgb(0 0 0 / 40%);
 }
 
 * {
@@ -124,7 +128,7 @@ select:focus {
   place-items: center;
 }
 .splash-logo {
-  color: var(--text);
+  color: var(--active-fill);
   font-weight: 750;
   font-size: 20px;
   letter-spacing: -0.01em;
@@ -700,7 +704,7 @@ input.set-log.set-input {
   background: var(--surface-2);
 }
 .chip.today.active .chip-day {
-  color: var(--bg);
+  color: var(--on-active-fill);
 }
 .chip-day,
 .chip-split,
@@ -738,12 +742,12 @@ input.set-log.set-input {
   border-radius: 0;
 }
 .chip.active {
-  color: var(--bg);
+  color: var(--on-active-fill);
 }
 .chip-ind {
   position: absolute;
   inset: 0;
-  background: var(--text);
+  background: var(--active-fill);
   border-radius: 12px;
 }
 
@@ -773,7 +777,7 @@ input.set-log.set-input {
   font-weight: 600;
 }
 .tab.active {
-  color: var(--text);
+  color: var(--active-fill);
   font-weight: 750;
 }
 .tab-icon {
@@ -996,8 +1000,9 @@ input.set-log.set-input {
   color: var(--on-fill);
 }
 .check-dot.on {
-  background: var(--text);
-  border-color: var(--text);
+  background: var(--active-fill);
+  border-color: var(--active-fill);
+  color: var(--on-active-fill);
 }
 .select-fields {
   gap: 2px;
@@ -1039,9 +1044,9 @@ input.set-log.set-input {
 }
 .select-action {
   min-height: 44px;
-  background: var(--text);
-  color: var(--bg);
-  border: 1px solid var(--text);
+  background: var(--active-fill);
+  color: var(--on-active-fill);
+  border: 1px solid var(--active-fill);
   border-radius: 999px;
   padding: 0 18px;
   font-size: 15px;
@@ -1228,9 +1233,9 @@ input.set-log.set-input {
   inset: -4px;
 }
 .toggle.on {
-  background: var(--text);
-  color: var(--bg);
-  border-color: var(--text);
+  background: var(--active-fill);
+  color: var(--on-active-fill);
+  border-color: var(--active-fill);
   font-weight: 700;
 }
 .detail-note {
@@ -1386,9 +1391,9 @@ input.set-log.set-input {
   width: 100%;
 }
 .theme-options input:checked + .btn {
-  background: var(--text);
-  color: var(--bg);
-  border-color: var(--text);
+  background: var(--active-fill);
+  color: var(--on-active-fill);
+  border-color: var(--active-fill);
 }
 .theme-options input:focus-visible + .btn {
   outline: 2px solid var(--text);
@@ -1406,9 +1411,9 @@ input.set-log.set-input {
   margin-top: 12px;
 }
 .btn.primary {
-  background: var(--text);
-  color: var(--bg);
-  border-color: var(--text);
+  background: var(--active-fill);
+  color: var(--on-active-fill);
+  border-color: var(--active-fill);
   font-weight: 700;
 }
 .btn.danger {
@@ -1523,8 +1528,8 @@ input.set-log.set-input {
 }
 .toast {
   margin: 0;
-  background: var(--text);
-  color: var(--bg);
+  background: var(--active-fill);
+  color: var(--on-active-fill);
   font-size: 15px;
   font-weight: 650;
   border-radius: 999px;
