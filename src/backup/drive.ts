@@ -93,6 +93,9 @@ function remember(t: BrokerTokens, myEpoch: number): string {
   return t.accessToken
 }
 
+/** False = this device can't renew in the background (connected before the broker, or Google issued no refresh token). */
+export const hasSession = (): boolean => localStorage.getItem(SESSION_KEY) != null
+
 let refreshing: Promise<string> | null = null
 
 /**

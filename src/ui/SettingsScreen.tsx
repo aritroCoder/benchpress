@@ -20,7 +20,7 @@ import {
   getDriveState,
   reconnectDrive,
 } from '../backup/autoBackup'
-import type { RemoteBackup } from '../backup/drive'
+import { hasSession, type RemoteBackup } from '../backup/drive'
 
 function downloadJson(data: unknown, filename: string) {
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
@@ -211,9 +211,13 @@ export function SettingsScreen() {
                   Overwrite Drive backup
                 </button>
               </>
-            ) : drive.needsSignIn ? (
+            ) : drive.needsSignIn || !hasSession() ? (
               <>
-                <p className="settings-note alert">Backup is paused — Google sign-in needed.</p>
+                <p className="settings-note alert">
+                  {drive.needsSignIn
+                    ? 'Backup is paused — Google sign-in needed.'
+                    : 'Reconnect once so backups keep working in the background without asking you to sign in.'}
+                </p>
                 <button type="button" className="btn primary" onClick={() => void doReconnect()}>
                   Reconnect
                 </button>

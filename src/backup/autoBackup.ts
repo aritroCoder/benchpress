@@ -15,6 +15,7 @@ import {
   forgetToken,
   getAccount,
   getToken,
+  hasSession,
   revokeToken,
   uploadBackup,
   type RemoteBackup,
@@ -163,6 +164,7 @@ export async function connectDrive(): Promise<RemoteBackup | null> {
 }
 
 export async function reconnectDrive(): Promise<void> {
+  if (!hasSession()) forgetToken() // a still-valid hourly token would otherwise skip the sign-in that creates a session
   await accountToken(true)
   await patchState({ needsSignIn: false, lastError: null })
   await backupNow()
