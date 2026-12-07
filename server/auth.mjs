@@ -111,6 +111,10 @@ const reply = (statusCode, body) => ({
 
 // CORS headers/preflight come from the Function URL config; adding them here would duplicate them.
 export async function handler(event) {
+  if (event.rawPath === '/reports' || event.rawPath?.startsWith('/reports/')) {
+    const { handler: report } = await import('./reports.mjs')
+    return report(event)
+  }
   if (key.length !== 32 || !GOOGLE_CLIENT_ID) return reply(500, { error: 'misconfigured' })
   if (event.requestContext?.http?.method !== 'POST') return reply(405, { error: 'method_not_allowed' })
   // browsers always send Origin on cross-origin POSTs; keeps other sites from using the broker

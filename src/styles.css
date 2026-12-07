@@ -1381,6 +1381,70 @@ input.set-log.set-input {
 .btn + .btn-row {
   margin-top: 8px;
 }
+.issue-dialog {
+  width: min(440px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+.issue-dialog::backdrop {
+  background: rgb(32 29 26 / 55%);
+}
+.issue-dialog label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 14px;
+  font-weight: 650;
+}
+.issue-dialog textarea {
+  display: block;
+  width: 100%;
+  margin-bottom: 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--control);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  resize: vertical;
+}
+.issue-dialog input[type='file'] {
+  border-color: var(--control);
+  margin-bottom: 6px;
+}
+.issue-dialog input[type='file']:focus-visible {
+  outline: 2px solid var(--text);
+}
+.issue-files {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+}
+.issue-files li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-top: 1px solid var(--border);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.issue-files button {
+  min-height: 44px;
+  padding: 0 4px;
+  font-weight: 650;
+}
+.issue-dialog .btn {
+  text-decoration: none;
+}
+.issue-dialog > .btn + .btn,
+.issue-progress {
+  margin: 8px 0 0;
+}
 .version-line {
   color: var(--muted);
   font-size: 13px;

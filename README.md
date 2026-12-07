@@ -41,9 +41,17 @@ The client secret never goes through scripts, env vars or git. Store it once you
 npm run deploy-auth   # create/update the function; keeps the session key
 ```
 
-The script creates or updates the IAM role (logs plus read access to that one parameter), the function and its Function URL (CORS limited to the prod and dev origins; the function also rejects other `Origin`s). It prints `VITE_AUTH_URL=…` for `.env`; that URL must also be in `connect-src` in `customHttp.yml`. The session key is generated on first deploy and never rotated by the script; changing it signs everyone out. Disconnecting in Settings revokes the grant at Google through the broker.
+The script creates or updates the IAM role, function, and Function URL. CORS allows the prod and dev origins. It prints `VITE_AUTH_URL=…` for `.env`. Add that URL to `connect-src` in `customHttp.yml`. The script preserves the session key across deploys. Disconnecting in Settings revokes the grant at Google through the broker.
 
 OAuth origins can't be private LAN IPs, so Drive sign-in only works on `localhost` or the deployed domain — not the dev server's `192.168.x.x` network URL. IndexedDB is also per-origin: moving to the deployed domain the first time requires one manual export/import (or a Drive restore).
+
+### GitHub issue reporting setup
+
+In Settings, **Report an issue** creates a public issue in `aritroCoder/benchpress`. The first line becomes its title. Users can attach up to five files with a combined size of 100 MB. Attachments upload to the app's private S3 bucket and appear as download links in the issue.
+
+1. Create a [fine-grained GitHub token](https://github.com/settings/personal-access-tokens/new) scoped to `aritroCoder/benchpress` with **Issues: Read and write**. Store it in AWS Systems Manager Parameter Store (`us-east-1`) as the `SecureString` `/benchpress/github-issue-token` using the default `aws/ssm` key.
+2. Run `npm run deploy-auth` to update the existing Function URL and provision the attachment bucket. The function reads the token from Parameter Store. Keep `VITE_AUTH_URL` pointed at the printed Function URL, and add the printed S3 origin to `connect-src` in `customHttp.yml` if deploying to a different account.
+3. Deploy the PWA to include the Settings form and updated Content Security Policy. Redeploy the function after rotating the token so instances pick up the new value.
 
 ## Commands
 
@@ -85,7 +93,7 @@ The client ID is inlined at build time, so a build without `.env` ships a Drive 
 - **Today** — swipe or tap between days; each exercise is a card with the target, last week's reps + weight, and a labeled row per set. Tap an empty set to log the top of the range, `−`/`+` to adjust, `✕` to clear. Weight is pre-filled from last week and editable. Hitting the top on every set lights up the progress badge with a haptic.
 - **Plan** — edit the plan for any week (defaults to the latest): rename exercises, edit targets (with a live parse hint), add/remove/reorder, set the day's split. Edits to the latest week carry forward on the next rollover.
 - **History** — every week grouped by mesocycle, read-only with an "edit logs" toggle for fixing past entries.
-- **Settings** — export/import/reset, Google Drive auto backup (connect/restore/disconnect), storage persistence status.
+- **Settings** — export/import/reset, Google Drive auto backup (connect/restore/disconnect), storage persistence status, and GitHub issue reporting with attachments.
 
 ## Stack
 

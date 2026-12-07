@@ -22,6 +22,7 @@ import {
   reconnectDrive,
 } from '../backup/autoBackup'
 import { hasSession, type RemoteBackup } from '../backup/drive'
+import { IssueReport } from './components/IssueReport'
 
 function downloadJson(data: unknown, filename: string) {
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
@@ -312,6 +313,8 @@ export function SettingsScreen() {
           </>
         )}
       </section>
+
+      <IssueReport />
 
       <section className="settings-group danger-group">
         <h2>Danger zone</h2>
