@@ -1,16 +1,17 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { db } from './db'
+import seedData from '../seed/seed.json'
 import {
   addExercise,
   copyExercisesToDay,
   ensureRolledOver,
-  ensureSeeded,
+  ensureFirstWeek,
   exportData,
   importData,
   moveExercisesToDay,
   removeExercise,
-  resetToSeed,
+  resetWorkouts,
   setExerciseDescription,
   setExerciseOrder,
   setRep,
@@ -24,23 +25,34 @@ beforeEach(async () => {
 })
 
 describe('boot flow', () => {
-  it('ensureSeeded is idempotent (StrictMode / two tabs)', async () => {
-    await Promise.all([ensureSeeded(), ensureSeeded()])
-    await ensureSeeded()
-    expect(await db.weeks.count()).toBe(2)
-    const w2 = await db.weeks.get('2026-07-13')
-    expect(w2?.weekNumber).toBe(2)
-    expect(w2?.prevWeekId).toBe('2026-07-06')
+  it('starts with one blank, editable week when two tabs open together', async () => {
+    const today = new Date(2026, 6, 15)
+    await Promise.all([ensureFirstWeek(today), ensureFirstWeek(today)])
+    await ensureRolledOver(today)
+    const weeks = await db.weeks.toArray()
+    expect(weeks).toHaveLength(1)
+    expect(weeks[0]).toMatchObject({
+      id: '2026-07-13',
+      mesoNumber: 1,
+      weekNumber: 1,
+      prevWeekId: null,
+      days: Array.from({ length: 7 }, (_, dayOfWeek) => ({ dayOfWeek, split: '', exercises: [] })),
+    })
+
+    await addExercise(weeks[0].id, 2, 'Squat', '3 × 5')
+    await ensureFirstWeek(today)
+    const saved = await db.weeks.get(weeks[0].id)
+    expect(saved?.days[2].exercises.map((exercise) => exercise.name)).toEqual(['Squat'])
   })
 
   it('no rollover fires mid-week (Wed Jul 15)', async () => {
-    await ensureSeeded()
+    await importData(seedData)
     expect(await ensureRolledOver(new Date(2026, 6, 15))).toBeNull()
     expect(await db.weeks.count()).toBe(2)
   })
 
   it('Sunday Jul 19 generates Meso 9 Week 3 with carried weights + lineage', async () => {
-    await ensureSeeded()
+    await importData(seedData)
     const id = await ensureRolledOver(new Date(2026, 6, 19))
     expect(id).toBe('2026-07-20')
     const w3 = (await db.weeks.get('2026-07-20'))!
@@ -57,14 +69,14 @@ describe('boot flow', () => {
   })
 
   it('concurrent rollover calls create exactly one week', async () => {
-    await ensureSeeded()
+    await importData(seedData)
     const today = new Date(2026, 6, 19)
     await Promise.all([ensureRolledOver(today), ensureRolledOver(today), ensureRolledOver(today)])
     expect(await db.weeks.count()).toBe(3)
   })
 
   it('multi-week gap → single jump (no phantom weeks)', async () => {
-    await ensureSeeded()
+    await importData(seedData)
     const id = await ensureRolledOver(new Date(2026, 7, 12)) // Wed Aug 12, 4 weeks later
     expect(id).toBe('2026-08-10')
     expect(await db.weeks.count()).toBe(3) // seed 2 + exactly one new
@@ -74,7 +86,7 @@ describe('boot flow', () => {
   })
 
   it('walking Sundays crosses the meso boundary: W3 → W4 → Meso 10 W1', async () => {
-    await ensureSeeded()
+    await importData(seedData)
     await ensureRolledOver(new Date(2026, 6, 19)) // → W3 (Jul 20)
     await ensureRolledOver(new Date(2026, 6, 26)) // → W4 (Jul 27)
     const id = await ensureRolledOver(new Date(2026, 7, 2)) // → Meso 10 W1 (Aug 3)
@@ -85,7 +97,7 @@ describe('boot flow', () => {
   })
 
   it('plan edits carry forward through rollover', async () => {
-    await ensureSeeded()
+    await importData(seedData)
     await addExercise('2026-07-13', 4, 'Kroc Row', '2 × 8–12')
     const w2 = (await db.weeks.get('2026-07-13'))!
     const warmup = w2.days[0].exercises.find((e) => e.name === 'shoulder warmup')!
@@ -99,7 +111,7 @@ describe('boot flow', () => {
 
 describe('mutations', () => {
   it('setRep grows the array, clamps, and persists', async () => {
-    await ensureSeeded()
+    await importData(seedData)
     const w2 = (await db.weeks.get('2026-07-13'))!
     const ex = w2.days[3].exercises.find((e) => e.name === 'Incline Machine Press')!
     await setRep('2026-07-13', ex.id, 5, 150)
@@ -109,7 +121,7 @@ describe('mutations', () => {
   })
 
   it('description edits reconcile setReps without deleting logged values', async () => {
-    await ensureSeeded()
+    await importData(seedData)
     const w2 = (await db.weeks.get('2026-07-13'))!
     const curl = w2.days[1].exercises.find((e) => e.name === 'hammer curl')! // 3 × 8–12, logged 12/12/12
     await setExerciseDescription('2026-07-13', curl.id, '5 sets × 8–12')
@@ -121,7 +133,7 @@ describe('mutations', () => {
   })
 
   it('copyExercisesToDay appends clean clones in plan order, sources untouched', async () => {
-    await ensureSeeded()
+    await importData(seedData)
     const w2 = (await db.weeks.get('2026-07-13'))!
     const [first, second] = w2.days[0].exercises
     const before5 = w2.days[5].exercises.length
@@ -143,7 +155,7 @@ describe('mutations', () => {
   })
 
   it('moveExercisesToDay appends across days in plan order and keeps logged data', async () => {
-    await ensureSeeded()
+    await importData(seedData)
     const w2 = (await db.weeks.get('2026-07-13'))!
     const [d0a, d0b] = w2.days[0].exercises
     const d1a = w2.days[1].exercises[0]
@@ -160,7 +172,7 @@ describe('mutations', () => {
   })
 
   it('moveExercisesToDay to the same day appends at the end', async () => {
-    await ensureSeeded()
+    await importData(seedData)
     const w2 = (await db.weeks.get('2026-07-13'))!
     const ids = w2.days[1].exercises.map((e) => e.id)
     await moveExercisesToDay('2026-07-13', [ids[0]], 1)
@@ -169,7 +181,7 @@ describe('mutations', () => {
   })
 
   it('reorder validates id sets and applies order', async () => {
-    await ensureSeeded()
+    await importData(seedData)
     const w2 = (await db.weeks.get('2026-07-13'))!
     const ids = w2.days[1].exercises.map((e) => e.id)
     const reversed = [...ids].reverse()
@@ -183,14 +195,15 @@ describe('mutations', () => {
 
 describe('export / import / reset', () => {
   it('round-trips through validateImport + importData', async () => {
-    await ensureSeeded()
+    await importData(seedData)
     const w2 = (await db.weeks.get('2026-07-13'))!
     await setWeightText('2026-07-13', w2.days[0].exercises[0].id, 'test-weight')
     const dump = await exportData()
     expect(dump.version).toBe(1)
-    await resetToSeed()
+    await resetWorkouts(new Date(2026, 6, 15))
+    expect(await db.weeks.count()).toBe(1)
     const fresh = (await db.weeks.get('2026-07-13'))!
-    expect(fresh.days[0].exercises[0].weightText).not.toBe('test-weight')
+    expect(fresh.days.every((day) => day.exercises.length === 0)).toBe(true)
     const weeks = validateImport(JSON.parse(JSON.stringify(dump)))
     await importData(weeks)
     const restored = (await db.weeks.get('2026-07-13'))!
@@ -199,7 +212,7 @@ describe('export / import / reset', () => {
   })
 
   it('validateImport rejects malformed backups', async () => {
-    await ensureSeeded()
+    await importData(seedData)
     const dump = JSON.parse(JSON.stringify(await exportData())) as Record<string, unknown>
     expect(() => validateImport({})).toThrow(/version/)
     expect(() => validateImport({ version: 1, weeks: [] })).toThrow(/no weeks/)
@@ -216,7 +229,7 @@ describe('export / import / reset', () => {
   })
 
   it('validateImport rejects data that would corrupt the app after import', async () => {
-    await ensureSeeded()
+    await importData(seedData)
     const dump = JSON.stringify(await exportData())
     const bad = (mutate: (d: any) => void) => {
       const d = JSON.parse(dump)
@@ -243,7 +256,7 @@ describe('export / import / reset', () => {
   })
 
   it('validateImport keeps only known fields', async () => {
-    await ensureSeeded()
+    await importData(seedData)
     const d = JSON.parse(JSON.stringify(await exportData()))
     d.weeks[0].extra = 'x'
     d.weeks[0].days[0].exercises[0].html = '<img onerror=alert(1)>'

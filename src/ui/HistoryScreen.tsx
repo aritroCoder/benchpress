@@ -89,6 +89,7 @@ export function HistoryScreen() {
   const thisWeekId = mondayOf(todayDate())
   const byMeso = new Map<number, Week[]>()
   for (const w of [...weeks].reverse()) {
+    if (!w.days.some((day) => day.exercises.length > 0)) continue
     const list = byMeso.get(w.mesoNumber) ?? []
     list.push(w)
     byMeso.set(w.mesoNumber, list)
@@ -99,6 +100,11 @@ export function HistoryScreen() {
       <header className="screen-head">
         <h1>History</h1>
       </header>
+      {byMeso.size === 0 && (
+        <div className="empty-state">
+          <p className="empty-big">No workouts yet</p>
+        </div>
+      )}
       {[...byMeso.entries()].map(([meso, mesoWeeks]) => (
         <section key={meso} className="meso-group">
           <h2 className="meso-title">Mesocycle {meso}</h2>

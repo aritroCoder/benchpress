@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { motion, MotionConfig } from 'motion/react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { ensureRolledOver, ensureSeeded } from '../db/repo'
+import { ensureRolledOver, ensureFirstWeek } from '../db/repo'
 import { getDriveState, startAutoBackup } from '../backup/autoBackup'
 import { setTodayOverride, todayDate } from '../domain/dates'
 import { TABS, TabBar, type Tab } from './components/TabBar'
@@ -29,8 +29,9 @@ export function App() {
         const t = new URLSearchParams(location.search).get('today')
         if (t && /^\d{4}-\d{2}-\d{2}$/.test(t)) setTodayOverride(t)
       }
-      await ensureSeeded()
-      await ensureRolledOver(todayDate())
+      const today = todayDate()
+      await ensureFirstWeek(today)
+      await ensureRolledOver(today)
       startAutoBackup()
       if (!cancelled) setReady(true)
     })()

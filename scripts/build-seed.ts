@@ -1,5 +1,5 @@
 // Converts fixtures/mesocycle_9.csv into src/seed/seed.json (committed).
-// The app seeds from the JSON — no CSV parsing at runtime.
+// The repository tests use the generated JSON as a fixture.
 // Run: npm run build-seed
 import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'

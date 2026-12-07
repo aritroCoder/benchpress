@@ -1,3 +1,4 @@
+import { todayDate } from '../domain/dates'
 import { useEffect, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
@@ -7,7 +8,7 @@ import {
   importData,
   markExported,
   MAX_BACKUP_BYTES,
-  resetToSeed,
+  resetWorkouts,
   validateImport,
 } from '../db/repo'
 import { isoLocalDate } from '../domain/dates'
@@ -165,9 +166,9 @@ export function SettingsScreen() {
   }
 
   const doReset = async () => {
-    if (!window.confirm('Reset to the original Mesocycle 9 plan? ALL logged data will be lost.')) return
-    await resetToSeed()
-    setStatus('All data reset to the original plan.')
+    if (!window.confirm('Reset all workouts? Your local plan and workout history will be erased.')) return
+    await resetWorkouts(todayDate())
+    setStatus('Your workout list is now empty.')
   }
 
   // ponytail: a fixed 7-day staleness threshold; make it configurable if it ever nags
@@ -314,7 +315,7 @@ export function SettingsScreen() {
 
       <section className="settings-group danger-group">
         <h2>Danger zone</h2>
-        <p className="settings-note">Erases every logged week and restores the original Mesocycle 9 plan.</p>
+        <p className="settings-note">Erases your local plan and workout history.</p>
         <button type="button" className="btn danger" onClick={() => void doReset()}>
           Reset all data
         </button>

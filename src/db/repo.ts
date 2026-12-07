@@ -1,23 +1,30 @@
 import { db } from './db'
-import seedData from '../seed/seed.json'
 import { WEEKS_PER_MESO, type Day, type Exercise, type Week } from '../domain/types'
-import { parseIso, dayOfWeekMon0, isoLocalDate } from '../domain/dates'
+import { DAY_NAMES, parseIso, dayOfWeekMon0, isoLocalDate, mondayOf } from '../domain/dates'
 import { generateNextWeek, rolloverPlan } from '../domain/rollover'
 import { parseTarget } from '../domain/target'
 
 export const EXPORT_VERSION = 1
 
-function seedWeeks(now: number): Week[] {
-  return (structuredClone(seedData) as unknown as Week[]).map((w) => ({ ...w, createdAt: now, updatedAt: now }))
+function blankWeek(today: Date): Week {
+  const startDate = mondayOf(today)
+  const now = Date.now()
+  return {
+    id: startDate,
+    startDate,
+    mesoNumber: 1,
+    weekNumber: 1,
+    prevWeekId: null,
+    days: DAY_NAMES.map((_, dayOfWeek) => ({ dayOfWeek, split: '', exercises: [] })),
+    createdAt: now,
+    updatedAt: now,
+  }
 }
 
-/** Atomic + idempotent: safe under React StrictMode double-effects and two tabs. */
-export async function ensureSeeded(): Promise<void> {
-  await db.transaction('rw', db.weeks, db.meta, async () => {
-    const seeded = await db.meta.get('seeded')
-    if (seeded) return
-    await db.weeks.bulkAdd(seedWeeks(Date.now()))
-    await db.meta.put({ key: 'seeded', value: true })
+/** Create a first editable week atomically, including when two tabs open together. */
+export async function ensureFirstWeek(today: Date): Promise<void> {
+  await db.transaction('rw', db.weeks, async () => {
+    if (await db.weeks.count() === 0) await db.weeks.add(blankWeek(today))
   })
 }
 
@@ -303,17 +310,12 @@ export function validateImport(data: unknown): Week[] {
 
 /** Atomic replace-all. Callers must flush pending edits and back up first. */
 export async function importData(weeks: Week[]): Promise<void> {
-  await db.transaction('rw', db.weeks, db.meta, async () => {
+  await db.transaction('rw', db.weeks, async () => {
     await db.weeks.clear()
     await db.weeks.bulkAdd(weeks)
-    await db.meta.put({ key: 'seeded', value: true })
   })
 }
 
-export async function resetToSeed(): Promise<void> {
-  await db.transaction('rw', db.weeks, db.meta, async () => {
-    await db.weeks.clear()
-    await db.weeks.bulkAdd(seedWeeks(Date.now()))
-    await db.meta.put({ key: 'seeded', value: true })
-  })
+export async function resetWorkouts(today: Date): Promise<void> {
+  await importData([blankWeek(today)])
 }

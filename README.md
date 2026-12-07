@@ -52,7 +52,7 @@ npm run dev          # dev server (supports ?today=YYYY-MM-DD to test week rollo
 npm test             # 121 unit tests (runs under TZ=America/New_York to exercise DST)
 npm run build        # tsc + vite build + service worker (offline PWA)
 npm run preview      # serve the production build locally
-npm run build-seed   # regenerate src/seed/seed.json from fixtures/mesocycle_9.csv
+npm run build-seed   # regenerate the repository test fixture
 npm run gen-icons    # regenerate public/icon-*.png
 npm run deploy       # test + build + ship to prod (see below)
 npm run deploy-auth  # create/update the Drive sign-in Lambda (see above)
@@ -77,7 +77,7 @@ The client ID is inlined at build time, so a build without `.env` ships a Drive 
 - **Targets** (`src/domain/target.ts`) — parsed from the free-text description: `4 sets × 5–8 reps`, `3 × 6–10`, fixed `3 × 8`, and superset sums like `1 set + 1 set + 1 set x 10–15`. Unparseable text (`shoulder warmup`, `2–3 sets`) is progression-ineligible.
 - **Progression** (`src/domain/progression.ts`) — an exercise shows **↑ progress** when the last time it was logged (skipped weeks are looked through) it hit the **top** of its rep range on every prescribed set; per-set "last N" reps come from that same session. Matching is one-to-one: `sourceId` lineage first (a rename intentionally breaks the badge), then same-day name, then week-unique name. Weights are never predicted — the app only tells you *when* to add weight, never how much.
 - **Rollover** (`src/domain/rollover.ts`) — on first open on/after Sunday, the latest week is deep-copied into the new week, so plan edits (add/remove/rename/reorder) carry forward automatically. Logged weights become next week's "last week" reference. Multi-week gaps do a single jump (no phantom skipped weeks); week/meso numbers count *trained* weeks. 4 weeks = 1 mesocycle; after week 4 the next is Mesocycle N+1, Week 1.
-- **Seed** — Mesocycle 9 from the Google Sheet, parsed once by `scripts/build-seed.ts` into the committed `src/seed/seed.json`. The app never parses CSV at runtime; regenerate with `npm run build-seed` after editing the fixture.
+- **First launch** — a new browser starts with an empty plan for the current week. Add exercises in Plan or import your own backup in Settings.
 - **Backup** — two layers. Manual: Settings → Export JSON; import validates the structure and auto-downloads a pre-import backup before replacing anything. Automatic: Settings → Connect Google Drive uploads the same export JSON to Drive's hidden `appDataFolder` ~20s after any change (`src/backup/`). On a new device, connect with the same Google account and restore. Sign-in uses the GIS token flow (no backend). Tokens last ~1h and can only be renewed from a tap, so after that backup pauses and a red dot appears on the Settings tab until you tap Reconnect. The backup is bound to the Google account you connected with; signing in as another account is refused until you disconnect. If another device wrote the Drive backup since this device last synced, auto backup pauses and asks you to restore it or overwrite it — this is backup, not sync. Imports and restores are size-capped and rebuilt from known fields only.
 
 ## Screens

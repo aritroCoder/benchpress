@@ -1,7 +1,8 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../db/db'
-import { ensureSeeded, exportData, MAX_BACKUP_BYTES, setRep } from '../db/repo'
+import { exportData, importData, MAX_BACKUP_BYTES, setRep } from '../db/repo'
+import seedData from '../seed/seed.json'
 import * as drive from './drive'
 import { applyDriveRestore, backupNow, disconnectDrive, fetchRemoteBackup, getDriveState, isDirty } from './autoBackup'
 
@@ -30,7 +31,8 @@ async function connectedAs(patch: Record<string, unknown> = {}) {
 beforeEach(async () => {
   await db.delete()
   await db.open()
-  await ensureSeeded()
+  const now = Date.now()
+  await importData(seedData.map((week) => ({ ...week, createdAt: now, updatedAt: now })))
   vi.clearAllMocks()
   vi.stubGlobal('navigator', { onLine: true })
   // a fresh token per test, so the account check isn't skipped by the verified-token cache
