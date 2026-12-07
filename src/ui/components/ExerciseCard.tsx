@@ -304,7 +304,7 @@ export function ExerciseCard({ weekId, ex, badge, editable, autofillWeight = fal
           )}
           {addWeightDue && (
             <motion.p id={`${ex.id}-wt-hint`} className="add-weight-hint" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={fade}>
-              <ArrowUp /> <span>{lastWeight ? `Increase from ${lastWeight} (range maxed)` : 'Add weight (range maxed)'}</span>
+              <ArrowUp /> <span>Increase weight{lastWeight && ` · Last weight ${lastWeight}`}</span>
             </motion.p>
           )}
           {!addWeightDue && lastWeight && editable && weight.text !== lastWeight && (
