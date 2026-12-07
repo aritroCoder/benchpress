@@ -26,9 +26,22 @@ Use it on your phone (same Wi-Fi): `npm run dev` prints a Network URL — open t
 ### Google Drive auto backup setup (one-time)
 
 1. Google Cloud console: create a project, enable the **Google Drive API**.
-2. OAuth consent screen: External, **keep it in Testing mode**, add your own account as a test user (avoids app verification for the sensitive `drive.appdata` scope).
-3. Credentials → OAuth client ID (Web application). Authorized JavaScript origins: the production origin (`https://benchpress.axerlabs.com`) and `http://localhost:5199`. No redirect URIs (GIS token flow).
+2. OAuth consent screen: External, **published (In production)**. `drive.appdata` is a non-sensitive scope, so publishing needs no Google verification. Testing mode limits sign-in to listed test users *and* expires refresh tokens after 7 days, which brings back weekly reconnects.
+3. Credentials → OAuth client ID (Web application). Authorized JavaScript origins: the production origin (`https://benchpress.axerlabs.com`) and `http://localhost:5199`. No redirect URIs (GIS popup code flow).
 4. `cp .env.example .env` and fill in `VITE_GOOGLE_CLIENT_ID=<client id>`. `.env` is gitignored, so keep the ID somewhere safe for other machines (it's not secret — it ships in the JS bundle — just not in git).
+5. Deploy the sign-in broker (below) and put the printed URL in `.env` as `VITE_AUTH_URL`.
+
+### Sign-in broker (AWS Lambda)
+
+Browser-only Google sign-in gives 1-hour tokens with no silent renewal, so backups used to need a "Reconnect" every session. `server/auth.mjs` uses the OAuth client secret to exchange the sign-in code for a refresh token. It keeps no database: the refresh token is AES-256-GCM sealed under a key only the Lambda has and stored on the user's device, which sends it back to get a fresh access token. Any number of Google accounts work at no extra cost. It runs as one Lambda (`benchpress-auth`, `us-east-1`, arm64, 128 MB) behind a Function URL, inside Lambda's always-free tier.
+
+The client secret never goes through scripts, env vars or git. Store it once yourself: AWS console → Systems Manager → Parameter Store (`us-east-1`) → Create parameter, name `/benchpress/google-client-secret`, tier Standard (free), type **SecureString** (default `aws/ssm` key), value = the `GOCSPX-…` client secret. To rotate it, edit the parameter. Running Lambda instances keep the old value until they recycle; redeploying refreshes them immediately. Until the parameter exists the broker answers `503 client_secret_missing`.
+
+```bash
+npm run deploy-auth   # create/update the function; keeps the session key
+```
+
+The script creates or updates the IAM role (logs plus read access to that one parameter), the function and its Function URL (CORS limited to the prod and dev origins; the function also rejects other `Origin`s). It prints `VITE_AUTH_URL=…` for `.env`; that URL must also be in `connect-src` in `customHttp.yml`. The session key is generated on first deploy and never rotated by the script; changing it signs everyone out. Disconnecting in Settings revokes the grant at Google through the broker.
 
 OAuth origins can't be private LAN IPs, so Drive sign-in only works on `localhost` or the deployed domain — not the dev server's `192.168.x.x` network URL. IndexedDB is also per-origin: moving to the deployed domain the first time requires one manual export/import (or a Drive restore).
 
@@ -36,12 +49,13 @@ OAuth origins can't be private LAN IPs, so Drive sign-in only works on `localhos
 
 ```bash
 npm run dev          # dev server (supports ?today=YYYY-MM-DD to test week rollover)
-npm test             # 101 unit tests (runs under TZ=America/New_York to exercise DST)
+npm test             # 121 unit tests (runs under TZ=America/New_York to exercise DST)
 npm run build        # tsc + vite build + service worker (offline PWA)
 npm run preview      # serve the production build locally
 npm run build-seed   # regenerate src/seed/seed.json from fixtures/mesocycle_9.csv
 npm run gen-icons    # regenerate public/icon-*.png
 npm run deploy       # test + build + ship to prod (see below)
+npm run deploy-auth  # create/update the Drive sign-in Lambda (see above)
 ```
 
 ## Deploying (AWS Amplify)
@@ -53,7 +67,7 @@ git checkout main && git pull
 npm run deploy
 ```
 
-`scripts/deploy.sh` refuses to run with uncommitted changes or a missing `VITE_GOOGLE_CLIENT_ID`, then runs the tests, builds `dist/`, zips it, and does `aws amplify create-deployment` → upload → `start-deployment`, waiting until the job succeeds. Needs the AWS CLI logged in to account `941904984612` (`aws sts get-caller-identity`) and `zip`. Rollback = check out the older commit and deploy again.
+`scripts/deploy.sh` refuses to run with uncommitted changes or a missing `VITE_GOOGLE_CLIENT_ID`, then does a clean `npm ci`, runs the tests, builds `dist/` (refusing to publish `.env*`, dotfiles or source maps), pushes the security headers in `customHttp.yml` (CSP, frame blocking, HSTS…) with `aws amplify update-app`, zips, and does `aws amplify create-deployment` → upload → `start-deployment`, waiting until the job succeeds. Needs the AWS CLI logged in to account `941904984612` (`aws sts get-caller-identity`) and `zip`. Rollback = check out the older commit and deploy again.
 
 The client ID is inlined at build time, so a build without `.env` ships a Drive backup that can't sign in. The `https://benchpress.axerlabs.com` origin must stay in the OAuth client's Authorized JavaScript origins.
 
@@ -64,7 +78,7 @@ The client ID is inlined at build time, so a build without `.env` ships a Drive 
 - **Progression** (`src/domain/progression.ts`) — an exercise shows **↑ progress** when the last time it was logged (skipped weeks are looked through) it hit the **top** of its rep range on every prescribed set; per-set "last N" reps come from that same session. Matching is one-to-one: `sourceId` lineage first (a rename intentionally breaks the badge), then same-day name, then week-unique name. Weights are never predicted — the app only tells you *when* to add weight, never how much.
 - **Rollover** (`src/domain/rollover.ts`) — on first open on/after Sunday, the latest week is deep-copied into the new week, so plan edits (add/remove/rename/reorder) carry forward automatically. Logged weights become next week's "last week" reference. Multi-week gaps do a single jump (no phantom skipped weeks); week/meso numbers count *trained* weeks. 4 weeks = 1 mesocycle; after week 4 the next is Mesocycle N+1, Week 1.
 - **Seed** — Mesocycle 9 from the Google Sheet, parsed once by `scripts/build-seed.ts` into the committed `src/seed/seed.json`. The app never parses CSV at runtime; regenerate with `npm run build-seed` after editing the fixture.
-- **Backup** — two layers. Manual: Settings → Export JSON; import validates the structure and auto-downloads a pre-import backup before replacing anything. Automatic: Settings → Connect Google Drive uploads the same export JSON to Drive's hidden `appDataFolder` ~20s after any change (`src/backup/`). On a new device, connect with the same Google account and restore. Sign-in uses the GIS token flow (no backend); if silent token renewal fails, backup pauses and a red dot appears on the Settings tab until you tap Reconnect. Last-writer-wins across devices — this is backup, not sync.
+- **Backup** — two layers. Manual: Settings → Export JSON; import validates the structure and auto-downloads a pre-import backup before replacing anything. Automatic: Settings → Connect Google Drive uploads the same export JSON to Drive's hidden `appDataFolder` ~20s after any change (`src/backup/`). On a new device, connect with the same Google account and restore. Sign-in uses the GIS token flow (no backend). Tokens last ~1h and can only be renewed from a tap, so after that backup pauses and a red dot appears on the Settings tab until you tap Reconnect. The backup is bound to the Google account you connected with; signing in as another account is refused until you disconnect. If another device wrote the Drive backup since this device last synced, auto backup pauses and asks you to restore it or overwrite it — this is backup, not sync. Imports and restores are size-capped and rebuilt from known fields only.
 
 ## Screens
 

@@ -20,7 +20,7 @@ export function App() {
   const [tab, setTab] = useState<Tab>(tabFromHash)
   const prevTabIdx = useRef(TABS.indexOf(tabFromHash()))
   const drive = useLiveQuery(() => getDriveState(), [])
-  const backupBroken = !!drive?.connected && (drive.needsSignIn || drive.lastError != null)
+  const backupBroken = !!drive?.connected && (drive.needsSignIn || drive.conflict || drive.lastError != null)
 
   useEffect(() => {
     let cancelled = false

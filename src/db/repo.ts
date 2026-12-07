@@ -1,7 +1,7 @@
 import { db } from './db'
 import seedData from '../seed/seed.json'
-import type { Day, Exercise, Week } from '../domain/types'
-import { parseIso, dayOfWeekMon0 } from '../domain/dates'
+import { WEEKS_PER_MESO, type Day, type Exercise, type Week } from '../domain/types'
+import { parseIso, dayOfWeekMon0, isoLocalDate } from '../domain/dates'
 import { generateNextWeek, rolloverPlan } from '../domain/rollover'
 import { parseTarget } from '../domain/target'
 
@@ -211,44 +211,94 @@ export async function getLastExportAt(): Promise<number | null> {
   return typeof row?.value === 'number' ? row.value : null
 }
 
-/** Throws with a human-readable message on any structural problem. */
+/** Checked before parsing, for both file import and Drive restore. */
+export const MAX_BACKUP_BYTES = 20 * 1024 * 1024
+const MAX_TEXT = 2000
+const MAX_EXERCISES_PER_DAY = 100
+const MAX_SETS = 50
+/** a future timestamp would become the backup baseline and mask later edits */
+const CLOCK_SKEW_MS = 24 * 3600 * 1000
+
+/**
+ * Throws with a human-readable message on any structural problem. Returns fresh
+ * objects built from known fields only — nothing else from the file is kept.
+ */
 export function validateImport(data: unknown): Week[] {
-  const fail = (msg: string): never => {
+  function fail(msg: string): never {
     throw new Error(`invalid backup: ${msg}`)
   }
-  if (typeof data !== 'object' || data === null) fail('not an object')
-  const d = data as Record<string, unknown>
-  if (d.version !== EXPORT_VERSION) fail(`unsupported version ${String(d.version)}`)
-  if (!Array.isArray(d.weeks) || d.weeks.length === 0) fail('no weeks')
-  const ids = new Set<string>()
-  for (const w of d.weeks as Week[]) {
-    if (typeof w.id !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(w.id)) fail(`bad week id ${String(w.id)}`)
-    if (ids.has(w.id)) fail(`duplicate week ${w.id}`)
-    ids.add(w.id)
-    if (w.startDate !== w.id) fail(`week ${w.id}: startDate mismatch`)
-    if (dayOfWeekMon0(parseIso(w.id)) !== 0) fail(`week ${w.id} does not start on a Monday`)
-    if (!Number.isInteger(w.mesoNumber) || !Number.isInteger(w.weekNumber) || w.weekNumber < 1)
-      fail(`week ${w.id}: bad meso/week numbers`)
-    if (w.prevWeekId !== null && typeof w.prevWeekId !== 'string') fail(`week ${w.id}: bad prevWeekId`)
-    if (!Array.isArray(w.days) || w.days.length !== 7) fail(`week ${w.id}: needs exactly 7 days`)
-    const seen = w.days.map((day) => day.dayOfWeek).sort((a, b) => a - b)
-    if (seen.join(',') !== '0,1,2,3,4,5,6') fail(`week ${w.id}: days must cover Mon–Sun exactly once`)
-    for (const day of w.days) {
-      if (typeof day.split !== 'string' || !Array.isArray(day.exercises)) fail(`week ${w.id}: malformed day`)
-      for (const ex of day.exercises) {
-        if (typeof ex.id !== 'string' || typeof ex.name !== 'string' || typeof ex.description !== 'string')
-          fail(`week ${w.id}: malformed exercise`)
-        if (typeof ex.weightText !== 'string' || typeof ex.prevWeightText !== 'string')
-          fail(`week ${w.id}: malformed exercise weights`)
-        if (ex.sourceId !== null && typeof ex.sourceId !== 'string') fail(`week ${w.id}: bad sourceId`)
-        if (!Array.isArray(ex.setReps)) fail(`week ${w.id}: malformed setReps`)
-        for (const r of ex.setReps) {
-          if (r !== null && (!Number.isInteger(r) || r < 0 || r > MAX_REP)) fail(`week ${w.id}: bad rep value ${r}`)
-        }
+  const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+  const isIsoDate = (v: unknown): v is string =>
+    typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && isoLocalDate(parseIso(v)) === v
+  const maxTs = Date.now() + CLOCK_SKEW_MS
+  const ts = (v: unknown, what: string): number =>
+    typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= maxTs ? v : fail(`bad ${what}`)
+  const text = (v: unknown, what: string): string =>
+    typeof v === 'string' && v.length <= MAX_TEXT ? v : fail(`bad ${what}`)
+
+  if (!isObj(data)) fail('not an object')
+  if (data.version !== EXPORT_VERSION) fail(`unsupported version ${String(data.version)}`)
+  if (!Array.isArray(data.weeks) || data.weeks.length === 0) fail('no weeks')
+  ts(data.exportedAtMs, 'exportedAtMs')
+  const weekIds = new Set<string>()
+  return data.weeks.map((w: unknown): Week => {
+    if (!isObj(w) || !isIsoDate(w.id)) fail(`bad week id ${String(isObj(w) ? w.id : w)}`)
+    const id = w.id
+    if (weekIds.has(id)) fail(`duplicate week ${id}`)
+    weekIds.add(id)
+    if (w.startDate !== id) fail(`week ${id}: startDate mismatch`)
+    if (dayOfWeekMon0(parseIso(id)) !== 0) fail(`week ${id} does not start on a Monday`)
+    const { mesoNumber, weekNumber } = w
+    if (typeof mesoNumber !== 'number' || !Number.isInteger(mesoNumber) || mesoNumber < 0 || mesoNumber > 9999)
+      fail(`week ${id}: bad meso number`)
+    if (typeof weekNumber !== 'number' || !Number.isInteger(weekNumber) || weekNumber < 1 || weekNumber > WEEKS_PER_MESO)
+      fail(`week ${id}: bad week number`)
+    const prevWeekId =
+      w.prevWeekId === null ? null : isIsoDate(w.prevWeekId) && w.prevWeekId < id ? w.prevWeekId : fail(`week ${id}: bad prevWeekId`)
+    if (!Array.isArray(w.days) || w.days.length !== 7) fail(`week ${id}: needs exactly 7 days`)
+    const exIds = new Set<string>()
+    const days = w.days.map((day: unknown, i): Day => {
+      // TodayScreen indexes days by position, so order matters, not just coverage
+      if (!isObj(day) || day.dayOfWeek !== i) fail(`week ${id}: days must be Mon–Sun in order`)
+      if (!Array.isArray(day.exercises) || day.exercises.length > MAX_EXERCISES_PER_DAY)
+        fail(`week ${id}: malformed day`)
+      return {
+        dayOfWeek: i,
+        split: text(day.split, `week ${id}: split`),
+        exercises: day.exercises.map((ex: unknown): Exercise => {
+          if (!isObj(ex)) fail(`week ${id}: malformed exercise`)
+          const exId = text(ex.id, `week ${id}: exercise id`)
+          if (!exId || exIds.has(exId)) fail(`week ${id}: missing or duplicate exercise id`)
+          exIds.add(exId)
+          if (ex.sourceId !== null && typeof ex.sourceId !== 'string') fail(`week ${id}: bad sourceId`)
+          if (!Array.isArray(ex.setReps) || ex.setReps.length > MAX_SETS) fail(`week ${id}: malformed setReps`)
+          return {
+            id: exId,
+            sourceId: ex.sourceId === null ? null : text(ex.sourceId, `week ${id}: sourceId`),
+            name: text(ex.name, `week ${id}: exercise name`),
+            description: text(ex.description, `week ${id}: exercise description`),
+            setReps: ex.setReps.map((r: unknown) =>
+              r === null || (typeof r === 'number' && Number.isInteger(r) && r >= 0 && r <= MAX_REP)
+                ? r
+                : fail(`week ${id}: bad rep value ${String(r)}`),
+            ),
+            weightText: text(ex.weightText, `week ${id}: exercise weights`),
+            prevWeightText: text(ex.prevWeightText, `week ${id}: exercise weights`),
+          }
+        }),
       }
+    })
+    return {
+      id,
+      startDate: id,
+      mesoNumber,
+      weekNumber,
+      prevWeekId,
+      days,
+      createdAt: ts(w.createdAt, `week ${id}: createdAt`),
+      updatedAt: ts(w.updatedAt, `week ${id}: updatedAt`),
     }
-  }
-  return d.weeks as Week[]
+  })
 }
 
 /** Atomic replace-all. Callers must flush pending edits and back up first. */

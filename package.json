@@ -14,7 +14,8 @@
     "test:watch": "TZ=America/New_York vitest",
     "build-seed": "tsx scripts/build-seed.ts",
     "gen-icons": "node scripts/gen-icons.mjs",
-    "deploy": "bash scripts/deploy.sh"
+    "deploy": "bash scripts/deploy.sh",
+    "deploy-auth": "bash scripts/deploy-auth.sh"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.2.8",
@@ -23,6 +24,11 @@
     "motion": "^12.0.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
+  },
+  "overrides": {
+    "workbox-build": {
+      "glob": "^14.0.6"
+    }
   },
   "devDependencies": {
     "@types/node": "^26.1.1",
@@ -34,6 +40,6 @@
     "typescript": "~5.7.2",
     "vite": "^6.0.5",
     "vite-plugin-pwa": "^0.21.1",
-    "vitest": "^3.0.0"
+    "vitest": "^4.1.12"
   }
 }

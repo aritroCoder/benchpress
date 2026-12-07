@@ -6,6 +6,7 @@ import {
   getLastExportAt,
   importData,
   markExported,
+  MAX_BACKUP_BYTES,
   resetToSeed,
   validateImport,
 } from '../db/repo'
@@ -19,6 +20,7 @@ import {
   getDriveState,
   reconnectDrive,
 } from '../backup/autoBackup'
+import type { RemoteBackup } from '../backup/drive'
 
 function downloadJson(data: unknown, filename: string) {
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
@@ -34,6 +36,7 @@ export function SettingsScreen() {
   const [persisted, setPersisted] = useState<boolean | null>(null)
   const [usage, setUsage] = useState<string>('')
   const [status, setStatus] = useState<string>('')
+  const [showRevokeHint, setShowRevokeHint] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   const weekCount = useLiveQuery(() => db.weeks.count(), [])
   const lastExport = useLiveQuery(() => getLastExportAt(), [])
@@ -61,6 +64,7 @@ export function SettingsScreen() {
   const doImport = async (file: File) => {
     setStatus('')
     try {
+      if (file.size > MAX_BACKUP_BYTES) throw new Error('invalid backup: file too large')
       const parsed: unknown = JSON.parse(await file.text())
       const weeks = validateImport(parsed)
       if (!window.confirm(`Replace ALL current data with ${weeks.length} weeks from this backup?`)) return
@@ -73,9 +77,10 @@ export function SettingsScreen() {
     }
   }
 
-  /** Fetch + apply the Drive backup; `preConfirmed` skips the confirm (connect flow already asked). */
-  const runDriveRestore = async (preConfirmed: boolean) => {
-    const r = await fetchRemoteBackup()
+  /** Fetch + apply the Drive backup; `known` = the file the connect flow already confirmed (skips the confirm). */
+  const runDriveRestore = async (known?: RemoteBackup) => {
+    const preConfirmed = known != null
+    const r = await fetchRemoteBackup(known)
     if (!r) {
       setStatus('No backup found in Drive.')
       return
@@ -104,9 +109,9 @@ export function SettingsScreen() {
           `Found a Drive backup from ${when}.\n\nOK — restore it onto this device (replaces current data).\nCancel — keep this device's data (the Drive backup will be overwritten).`,
         )
       ) {
-        await runDriveRestore(true)
+        await runDriveRestore(remote)
       } else {
-        await backupNow()
+        await backupNow(true)
         setStatus("Connected. Drive backup replaced with this device's data.")
       }
     } catch (e) {
@@ -117,10 +122,18 @@ export function SettingsScreen() {
   const doDriveRestore = async () => {
     setStatus('')
     try {
-      await runDriveRestore(false)
+      await runDriveRestore()
     } catch (e) {
       setStatus(e instanceof Error ? e.message : 'restore failed')
     }
+  }
+
+  const doOverwriteDrive = async () => {
+    if (!window.confirm("Overwrite the Drive backup with this device's data? The other device's changes will be lost.")) return
+    setStatus('')
+    await backupNow(true)
+    const st = await getDriveState()
+    setStatus(st.lastError ?? "Drive backup replaced with this device's data.")
   }
 
   const doReconnect = async () => {
@@ -135,8 +148,9 @@ export function SettingsScreen() {
 
   const doDisconnect = async () => {
     if (!window.confirm('Stop backing up to Google Drive? The existing backup stays in your Drive.')) return
-    await disconnectDrive()
-    setStatus('Cloud backup off.')
+    const revoked = await disconnectDrive()
+    setStatus(revoked ? 'Cloud backup off. Google access revoked.' : 'Cloud backup off.')
+    setShowRevokeHint(!revoked)
   }
 
   const doReset = async () => {
@@ -185,8 +199,19 @@ export function SettingsScreen() {
               {drive.lastBackupAtMs > 0
                 ? `Last backup: ${new Date(drive.lastBackupAtMs).toLocaleString()}`
                 : 'First backup pending.'}
+              {drive.accountEmail && ` Account: ${drive.accountEmail}`}
             </p>
-            {drive.needsSignIn ? (
+            {drive.conflict ? (
+              <>
+                <p className="settings-note alert">
+                  Backup is paused — another device updated the Drive backup. Restore it here, or overwrite it with this
+                  device's data.
+                </p>
+                <button type="button" className="btn" onClick={() => void doOverwriteDrive()}>
+                  Overwrite Drive backup
+                </button>
+              </>
+            ) : drive.needsSignIn ? (
               <>
                 <p className="settings-note alert">Backup is paused — Google sign-in needed.</p>
                 <button type="button" className="btn primary" onClick={() => void doReconnect()}>
@@ -212,6 +237,15 @@ export function SettingsScreen() {
             <button type="button" className="btn primary" onClick={() => void doConnect()}>
               Connect Google Drive
             </button>
+            {showRevokeHint && (
+              <p className="settings-note">
+                Google didn't confirm access was removed. To revoke it fully, remove Benchpress in your{' '}
+                <a href="https://myaccount.google.com/connections" target="_blank" rel="noreferrer">
+                  Google Account connections
+                </a>
+                .
+              </p>
+            )}
           </>
         )}
       </section>

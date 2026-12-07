@@ -1,19 +1,20 @@
 // Auto backup engine: watches the weeks table, debounces, ships exportData()
 // to Google Drive. All state lives in one db.meta row so the UI can render it
 // with the usual useLiveQuery pattern. Never throws into callers — failures
-// land in the state row as needsSignIn / lastError and are retried later.
+// land in the state row as needsSignIn / conflict / lastError and are retried later.
 
 import { liveQuery } from 'dexie'
 import { db } from '../db/db'
-import { ensureRolledOver, exportData, importData, validateImport } from '../db/repo'
+import { ensureRolledOver, exportData, importData, MAX_BACKUP_BYTES, validateImport } from '../db/repo'
 import { todayDate } from '../domain/dates'
 import type { Week } from '../domain/types'
 import {
   AuthError,
   downloadBackup,
   findBackupFile,
+  forgetToken,
+  getAccount,
   getToken,
-  isNotFound,
   revokeToken,
   uploadBackup,
   type RemoteBackup,
@@ -22,8 +23,15 @@ import {
 export interface DriveState {
   connected: boolean
   fileId: string | null
-  /** exportedAtMs of the last successful upload; 0 = never */
+  /** local-clock time of the last upload/restore; edits at or after it are unsaved. 0 = never */
   lastBackupAtMs: number
+  /** the remote file's exportedAtMs as of our last upload/restore; any other value = another device wrote it */
+  remoteExportedAtMs: number | null
+  /** Google account the backup is bound to (Drive permissionId) */
+  accountId: string | null
+  accountEmail: string | null
+  /** Drive holds a backup this device hasn't seen; auto backup waits for the user to pick a side */
+  conflict: boolean
   needsSignIn: boolean
   lastError: string | null
 }
@@ -33,6 +41,10 @@ const DEFAULT_STATE: DriveState = {
   connected: false,
   fileId: null,
   lastBackupAtMs: 0,
+  remoteExportedAtMs: null,
+  accountId: null,
+  accountEmail: null,
+  conflict: false,
   needsSignIn: false,
   lastError: null,
 }
@@ -54,27 +66,53 @@ export function isDirty(weeks: Pick<Week, 'updatedAt'>[], lastBackupAtMs: number
   return weeks.some((w) => w.updatedAt >= lastBackupAtMs)
 }
 
+let verifiedToken: string | null = null
+
+/** A token for the account the backup is bound to; binds on first use (incl. pre-binding installs). */
+async function accountToken(interactive: boolean): Promise<string> {
+  const token = await getToken(interactive)
+  if (token === verifiedToken) return token
+  const account = await getAccount(token)
+  const st = await getDriveState()
+  if (st.accountId && st.accountId !== account.id) {
+    forgetToken()
+    throw new AuthError(
+      `Signed in as ${account.email}, but this device backs up to ${st.accountEmail ?? 'another account'}. Disconnect first to switch accounts.`,
+    )
+  }
+  if (!st.accountId) await patchState({ accountId: account.id, accountEmail: account.email })
+  verifiedToken = token
+  return token
+}
+
 let running = false
 
-export async function backupNow(): Promise<void> {
+/** `force` overwrites the Drive copy even if another device wrote it (user chose this device's data). */
+export async function backupNow(force = false): Promise<void> {
   if (running) return // a mutation during the run re-triggers via liveQuery, nothing is lost
   running = true
   try {
     const st = await getDriveState()
-    if (!st.connected) return
+    if (!st.connected || (st.conflict && !force)) return
     const data = await exportData()
-    if (!isDirty(data.weeks, st.lastBackupAtMs)) return
+    if (!force && !isDirty(data.weeks, st.lastBackupAtMs)) return
     if (!navigator.onLine) return // the 'online' listener reschedules
-    const token = await getToken(false)
-    let fileId = st.fileId ?? (await findBackupFile(token))?.fileId ?? null
-    try {
-      fileId = await uploadBackup(token, fileId, data)
-    } catch (e) {
-      // remote file deleted via Drive's "manage app data" — recreate once
-      if (!isNotFound(e) || !fileId) throw e
-      fileId = await uploadBackup(token, null, data)
+    const token = await accountToken(false)
+    const remote = await findBackupFile(token)
+    // ponytail: check-then-write, two devices uploading within the same second can still race
+    if (!force && remote && remote.exportedAtMs !== (st.remoteExportedAtMs ?? st.lastBackupAtMs)) {
+      await patchState({ conflict: true, needsSignIn: false, lastError: null })
+      return
     }
-    await patchState({ fileId, lastBackupAtMs: data.exportedAtMs, needsSignIn: false, lastError: null })
+    const fileId = await uploadBackup(token, remote?.fileId ?? null, data)
+    await patchState({
+      fileId,
+      lastBackupAtMs: data.exportedAtMs,
+      remoteExportedAtMs: data.exportedAtMs,
+      conflict: false,
+      needsSignIn: false,
+      lastError: null,
+    })
   } catch (e) {
     await patchState({
       needsSignIn: e instanceof AuthError,
@@ -118,21 +156,24 @@ export function startAutoBackup(): void {
 
 /** Interactive sign-in. Returns the existing remote backup (if any) so the UI can offer restore. */
 export async function connectDrive(): Promise<RemoteBackup | null> {
-  const token = await getToken(true)
+  const token = await accountToken(true)
   const remote = await findBackupFile(token)
-  await patchState({ connected: true, fileId: remote?.fileId ?? null, needsSignIn: false, lastError: null })
+  await patchState({ connected: true, fileId: remote?.fileId ?? null, conflict: false, needsSignIn: false, lastError: null })
   return remote
 }
 
 export async function reconnectDrive(): Promise<void> {
-  await getToken(true)
+  await accountToken(true)
   await patchState({ needsSignIn: false, lastError: null })
   await backupNow()
 }
 
-export async function disconnectDrive(): Promise<void> {
-  revokeToken()
+/** Resolves false when Google didn't confirm revocation — the UI points the user at their account settings. */
+export async function disconnectDrive(): Promise<boolean> {
+  verifiedToken = null
+  const revoked = await revokeToken()
   await db.meta.put({ key: META_KEY, value: DEFAULT_STATE })
+  return revoked
 }
 
 export interface FetchedBackup {
@@ -141,24 +182,27 @@ export interface FetchedBackup {
   fileId: string
 }
 
-/** Download + validate the Drive backup. Returns null if none exists. */
-export async function fetchRemoteBackup(): Promise<FetchedBackup | null> {
-  const token = await getToken(true)
-  const remote = await findBackupFile(token)
+/** Download + validate the Drive backup (`known` = the file the user was already shown). Null if none exists. */
+export async function fetchRemoteBackup(known?: RemoteBackup): Promise<FetchedBackup | null> {
+  const token = await accountToken(true)
+  const remote = known ?? (await findBackupFile(token))
   if (!remote) return null
-  const parsed = await downloadBackup(token, remote.fileId)
-  const weeks = validateImport(parsed)
+  if (remote.sizeBytes > MAX_BACKUP_BYTES) throw new Error('invalid backup: file too large')
+  const weeks = validateImport(await downloadBackup(token, remote.fileId))
   return { weeks, exportedAtMs: remote.exportedAtMs, fileId: remote.fileId }
 }
 
 /** Replace local data with the fetched backup. Caller confirms + takes the local safety export first. */
 export async function applyDriveRestore(r: FetchedBackup): Promise<void> {
+  const restoredAt = Date.now()
   await importData(r.weeks)
   await patchState({
     connected: true,
     fileId: r.fileId,
-    // local now equals remote; stamping with the remote's export time keeps it clean
-    lastBackupAtMs: r.exportedAtMs ?? Date.now(),
+    // local clock, never the remote stamp: a clock-ahead device's stamp would mask later edits
+    lastBackupAtMs: restoredAt,
+    remoteExportedAtMs: r.exportedAtMs,
+    conflict: false,
     needsSignIn: false,
     lastError: null,
   })

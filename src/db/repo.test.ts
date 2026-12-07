@@ -214,4 +214,44 @@ describe('export / import / reset', () => {
     notMonday.weeks[0].startDate = '2026-07-07'
     expect(() => validateImport(notMonday)).toThrow(/Monday/)
   })
+
+  it('validateImport rejects data that would corrupt the app after import', async () => {
+    await ensureSeeded()
+    const dump = JSON.stringify(await exportData())
+    const bad = (mutate: (d: any) => void) => {
+      const d = JSON.parse(dump)
+      mutate(d)
+      return () => validateImport(d)
+    }
+    // all 7 days present but out of order: TodayScreen indexes by position
+    expect(bad((d) => d.weeks[0].days.reverse())).toThrow(/in order/)
+    expect(bad((d) => (d.weeks[0].days[0].dayOfWeek = '0'))).toThrow(/in order/)
+    expect(bad((d) => (d.weeks[0].days[3] = null))).toThrow(/in order/)
+    expect(bad((d) => (d.weeks[0].days[0].exercises[0] = null))).toThrow(/malformed exercise/)
+    expect(bad((d) => delete d.weeks[0].updatedAt)).toThrow(/updatedAt/)
+    expect(bad((d) => (d.weeks[0].createdAt = '1'))).toThrow(/createdAt/)
+    expect(bad((d) => (d.weeks[0].updatedAt = Date.now() + 7 * 24 * 3600e3))).toThrow(/updatedAt/)
+    expect(bad((d) => (d.exportedAtMs = 1e15))).toThrow(/exportedAtMs/)
+    expect(bad((d) => (d.weeks[1].id = d.weeks[1].startDate = '2026-02-30'))).toThrow(/bad week id/)
+    expect(bad((d) => (d.weeks[0].weekNumber = 50))).toThrow(/week number/)
+    expect(bad((d) => (d.weeks[1].prevWeekId = '2099-01-05'))).toThrow(/prevWeekId/)
+    expect(bad((d) => (d.weeks[0].days[1].exercises[0].id = d.weeks[0].days[0].exercises[0].id))).toThrow(
+      /duplicate exercise id/,
+    )
+    expect(bad((d) => (d.weeks[0].days[0].exercises[0].name = 'x'.repeat(5000)))).toThrow(/exercise name/)
+    expect(bad((d) => (d.weeks[0].days[0].exercises[0].setReps = new Array(500).fill(null)))).toThrow(/setReps/)
+  })
+
+  it('validateImport keeps only known fields', async () => {
+    await ensureSeeded()
+    const d = JSON.parse(JSON.stringify(await exportData()))
+    d.weeks[0].extra = 'x'
+    d.weeks[0].days[0].exercises[0].html = '<img onerror=alert(1)>'
+    const [w] = validateImport(JSON.parse(JSON.stringify(d).replace('"extra"', '"__proto__"')))
+    expect(Object.keys(w).sort()).toEqual(
+      ['createdAt', 'days', 'id', 'mesoNumber', 'prevWeekId', 'startDate', 'updatedAt', 'weekNumber'],
+    )
+    expect('html' in w.days[0].exercises[0]).toBe(false)
+    expect(({} as Record<string, unknown>).extra).toBeUndefined()
+  })
 })
