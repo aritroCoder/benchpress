@@ -23,6 +23,13 @@ import {
 } from '../backup/autoBackup'
 import { hasSession, type RemoteBackup } from '../backup/drive'
 import { IssueReport } from './components/IssueReport'
+import type { ThemePreference } from './theme'
+
+const themes = [
+  { value: 'system', label: 'System' },
+  { value: 'light', label: 'Light' },
+  { value: 'dark', label: 'Dark' },
+] as const
 
 function downloadJson(data: unknown, filename: string) {
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
@@ -34,7 +41,10 @@ function downloadJson(data: unknown, filename: string) {
   URL.revokeObjectURL(url)
 }
 
-export function SettingsScreen() {
+export function SettingsScreen({ theme, onThemeChange }: {
+  theme: ThemePreference
+  onThemeChange: (theme: ThemePreference) => void
+}) {
   const [persisted, setPersisted] = useState<boolean | null>(null)
   const [usage, setUsage] = useState<string>('')
   const [status, setStatus] = useState<string>('')
@@ -184,6 +194,25 @@ export function SettingsScreen() {
       <div className="settings-status" role="status" aria-live="polite">
         {status && <p className="banner">{status}</p>}
       </div>
+
+      <section className="settings-group">
+        <h2 id="theme-heading">Theme</h2>
+        <div className="btn-row theme-options" role="radiogroup" aria-labelledby="theme-heading">
+          {themes.map(({ value, label }) => (
+            <label key={value}>
+              <input
+                className="sr-only"
+                type="radio"
+                name="theme"
+                value={value}
+                checked={theme === value}
+                onChange={() => onThemeChange(value)}
+              />
+              <span className="btn">{label}</span>
+            </label>
+          ))}
+        </div>
+      </section>
 
       <section className="settings-group">
         <h2>Backup file</h2>

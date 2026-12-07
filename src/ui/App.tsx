@@ -9,6 +9,7 @@ import { TodayScreen } from './TodayScreen'
 import { WeekEditorScreen } from './WeekEditorScreen'
 import { HistoryScreen } from './HistoryScreen'
 import { SettingsScreen } from './SettingsScreen'
+import { useTheme } from './theme'
 
 function tabFromHash(): Tab {
   const h = location.hash.replace('#', '')
@@ -16,6 +17,7 @@ function tabFromHash(): Tab {
 }
 
 export function App() {
+  const { theme, chooseTheme } = useTheme()
   const [ready, setReady] = useState(false)
   const [tab, setTab] = useState<Tab>(tabFromHash)
   const prevTabIdx = useRef(TABS.indexOf(tabFromHash()))
@@ -82,7 +84,7 @@ export function App() {
             {tab === 'today' && <TodayScreen goPlan={() => select('week')} />}
             {tab === 'week' && <WeekEditorScreen />}
             {tab === 'history' && <HistoryScreen />}
-            {tab === 'settings' && <SettingsScreen />}
+            {tab === 'settings' && <SettingsScreen theme={theme} onThemeChange={chooseTheme} />}
           </motion.div>
         </main>
         <TabBar tab={tab} onSelect={select} settingsDot={backupBroken} />

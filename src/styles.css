@@ -1,4 +1,6 @@
 :root {
+  /* Opt out of Chrome's automatic color inversion in both app themes. */
+  color-scheme: only light;
   --bg: #faf7f2;
   --surface: #ffffff;
   --surface-2: #f3efe8;
@@ -14,11 +16,31 @@
   --accent-glow: rgba(168, 76, 37, 0.28);
   --danger: #b42318;
   --success: #2f6b4a;
+  --on-fill: #fff;
   --shadow: 0 1px 2px rgba(32, 29, 26, 0.05), 0 6px 20px -12px rgba(32, 29, 26, 0.12);
   --radius: 16px;
   --sans: 'Inter Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --tabbar-h: 60px;
   --chips-h: 64px;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: only dark;
+  --bg: #171411;
+  --surface: #221e1a;
+  --surface-2: #2d2722;
+  --border: #413831;
+  --border-strong: #67584d;
+  --control: #978575;
+  --text: #f8efe5;
+  --muted: #c6b7a8;
+  --accent: #f0a07a;
+  --accent-dim: rgba(240, 160, 122, 0.12);
+  --accent-glow: rgba(240, 160, 122, 0.35);
+  --danger: #ff9186;
+  --success: #83d6a9;
+  --on-fill: var(--bg);
+  --shadow: 0 1px 2px rgb(0 0 0 / 20%), 0 6px 20px -12px rgb(0 0 0 / 40%);
 }
 
 * {
@@ -32,8 +54,6 @@ body {
   padding: 0;
   background: var(--bg);
   color: var(--text);
-  /* `only light` opts out of Android Chrome's force-dark, which mangles the palette */
-  color-scheme: only light;
   font-family: var(--sans);
   font-size: 16px;
   overscroll-behavior-y: none;
@@ -85,7 +105,7 @@ input:focus,
 select:focus {
   border-color: var(--text);
   background: var(--surface);
-  box-shadow: 0 0 0 3px rgba(32, 29, 26, 0.1);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--text) 10%, transparent);
 }
 
 .app {
@@ -160,7 +180,7 @@ select:focus {
 .week-select {
   appearance: none;
   background: var(--surface)
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%236b645c' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%238c8276' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
     no-repeat right 12px center;
   padding-right: 40px;
   font-weight: 600;
@@ -331,7 +351,7 @@ select:focus {
 }
 .pill-earned {
   background: var(--accent);
-  color: #fff;
+  color: var(--on-fill);
 }
 /* folded cards: progression stays quiet so the card can recede */
 .pill-earned.soft {
@@ -603,7 +623,7 @@ input.set-log.set-input {
 .set-check.on .set-check-dot {
   background: var(--success);
   border-color: var(--success);
-  color: #fff;
+  color: var(--on-fill);
 }
 /* typing: the circle confirms the typed value — an outlined green check in both cases */
 .set-row:has(.set-input) .set-check-dot {
@@ -973,7 +993,7 @@ input.set-log.set-input {
   place-items: center;
   font-size: 13px;
   font-weight: 800;
-  color: #fff;
+  color: var(--on-fill);
 }
 .check-dot.on {
   background: var(--text);
@@ -1357,6 +1377,23 @@ input.set-log.set-input {
   padding: 6px 8px;
   text-align: center;
 }
+.theme-options label {
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+}
+.settings-group .theme-options .btn {
+  width: 100%;
+}
+.theme-options input:checked + .btn {
+  background: var(--text);
+  color: var(--bg);
+  border-color: var(--text);
+}
+.theme-options input:focus-visible + .btn {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
 .settings-group > .btn + .btn {
   margin-top: 8px;
 }
@@ -1610,7 +1647,7 @@ input.set-log.set-input {
   margin-top: 1px;
   border-radius: 50%;
   background: var(--danger);
-  color: #fff;
+  color: var(--on-fill);
   font-size: 12px;
   font-weight: 800;
   display: grid;
