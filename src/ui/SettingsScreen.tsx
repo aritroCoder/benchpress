@@ -92,17 +92,13 @@ export function SettingsScreen({ theme, onThemeChange }: {
     }
   }
 
-  /** Fetch + apply the Drive backup; `known` = the file the connect flow already confirmed (skips the confirm). */
   const runDriveRestore = async (known?: RemoteBackup) => {
-    const preConfirmed = known != null
+    setStatus('Restoring from Drive…')
     const r = await fetchRemoteBackup(known)
     if (!r) {
       setStatus('No backup found in Drive.')
       return
     }
-    const when = r.exportedAtMs ? ` (${isoLocalDate(new Date(r.exportedAtMs))})` : ''
-    if (!preConfirmed && !window.confirm(`Replace ALL current data with ${r.weeks.length} weeks from the Drive backup${when}?`))
-      return
     // same safety net as file import: local download of current data before replacing
     downloadJson(await exportData(), `benchpress-pre-restore-backup-${isoLocalDate(new Date())}.json`)
     await applyDriveRestore(r)
@@ -143,7 +139,7 @@ export function SettingsScreen({ theme, onThemeChange }: {
   }
 
   const doDriveRestore = async () => {
-    setStatus('')
+    if (!window.confirm('Replace all workouts on this device with the Google Drive backup?')) return
     try {
       await runDriveRestore()
     } catch (e) {
