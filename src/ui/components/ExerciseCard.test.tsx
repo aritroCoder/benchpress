@@ -164,6 +164,33 @@ it('awards shoulder warmup progression only after the saved rep range is met', (
   expectStatus('Progression earned')
 })
 
+it('logs the suggested reps in one tap and lets the saved count be edited', () => {
+  const weekId = '2026-07-13'
+  const exercise: Exercise = {
+    id: 'bench',
+    sourceId: null,
+    name: 'Barbell Bench Press',
+    description: '1 × 5–8',
+    weightText: '',
+    prevWeightText: '',
+    setReps: [null],
+  }
+
+  act(() => root.render(<ExerciseCard weekId={weekId} ex={exercise} editable current />))
+  expect(container.querySelector('.set-log-hint')?.textContent).toBe('suggested')
+  click('button.set-log')
+  expect(setRep).toHaveBeenCalledExactlyOnceWith(weekId, exercise.id, 0, 8)
+  expect(container.querySelector('input.set-input')).toBeNull()
+
+  act(() => root.render(<ExerciseCard weekId={weekId} ex={{ ...exercise, setReps: [8] }} editable current />))
+  click('button.set-value')
+  const editor = container.querySelector<HTMLInputElement>('input.set-input')!
+  expect(editor.value).toBe('8')
+  editor.value = '7'
+  click('button[aria-label="confirm set 1 reps"]')
+  expect(setRep).toHaveBeenLastCalledWith(weekId, exercise.id, 0, 7)
+})
+
 it('updates the badge when reps change and delays only the haptic', () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   const vibrate = vi.spyOn(haptics, 'progress')

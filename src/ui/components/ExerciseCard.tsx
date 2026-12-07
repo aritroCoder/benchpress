@@ -197,7 +197,7 @@ export function ExerciseCard({ weekId, ex, badge, editable, autofillWeight = fal
       defaultValue={v ?? fillFor(i)}
       autoFocus
       onFocus={(e) => e.target.select()}
-      // an empty set opened and left untouched isn't logged; Enter accepts the suggestion
+      // Track the draft in case the set is cleared elsewhere during editing.
       onChange={() => (typed.current = true)}
       onBlur={(e) => {
         // moving to this row's confirm button keeps the draft open; the button commits it
@@ -382,8 +382,11 @@ export function ExerciseCard({ weekId, ex, badge, editable, autofillWeight = fal
                         <button
                           type="button"
                           className="set-log"
-                          onClick={() => setEditing(i)}
-                          aria-label={`set ${i + 1}: type reps, suggested ${fillFor(i)}`}
+                          onClick={(e) => {
+                            fill(i)
+                            if (e.detail === 0) refocus(i, '.set-check')
+                          }}
+                          aria-label={`set ${i + 1}: log ${fillFor(i)} suggested reps`}
                         >
                           <span className="set-log-num">{fillFor(i)}</span>
                           {i === nextIdx && <span className="set-log-hint">suggested</span>}
