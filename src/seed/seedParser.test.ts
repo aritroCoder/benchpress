@@ -90,7 +90,7 @@ describe('parseSeedCsv on the real Mesocycle 9 fixture', () => {
 describe('Week 2 badge truth table (fixture-derived)', () => {
   const { weeks } = parseSeedCsv(csv, MESO9_OPTIONS)
   const [w1, w2] = weeks
-  const badges = progressionBadges(w2, w1)
+  const badges = progressionBadges(w2, [w1])
 
   const expectBadge = (dayOfWeek: number, name: string, progress: boolean) => {
     const ex = findEx(w2, dayOfWeek, name)

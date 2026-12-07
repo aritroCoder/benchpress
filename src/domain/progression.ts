@@ -32,7 +32,24 @@ interface PrevEntry {
   dayOfWeek: number
 }
 
+/** Earlier weeks following prevWeekId, newest first. */
+export function prevChain(week: Week, weeks: Week[]): Week[] {
+  const byId = new Map(weeks.map((w) => [w.id, w]))
+  const chain: Week[] = []
+  for (let w = week.prevWeekId ? byId.get(week.prevWeekId) : undefined; w && !chain.includes(w); ) {
+    chain.push(w)
+    w = w.prevWeekId ? byId.get(w.prevWeekId) : undefined
+  }
+  return chain
+}
+
+const logged = (ex: Exercise) => ex.setReps.some((r) => r != null)
+
 /**
+ * `chain` = earlier weeks, newest first (chain[0] is the previous week).
+ * Reps/progress come from the last time the exercise was logged: a matched prev exercise
+ * with no logged reps inherits its own badge against the week before it, recursively.
+ *
  * One-to-one matching of this week's exercises against the previous week, in passes:
  *  1. sourceId lineage; name still equal → matched. Name changed → NOT matched
  *     (renamed = new exercise, per user rule) but lineage still supplies lastWeightText.
@@ -40,7 +57,8 @@ interface PrevEntry {
  *  3. Fallback: name unique among unconsumed prev AND unmatched current → matched.
  * Each prev exercise is consumed at most once.
  */
-export function progressionBadges(week: Week, prevWeek: Week | null): Map<string, BadgeInfo> {
+export function progressionBadges(week: Week, chain: Week[]): Map<string, BadgeInfo> {
+  const prevWeek = chain[0] ?? null
   const result = new Map<string, BadgeInfo>()
   const current: { ex: Exercise; dayOfWeek: number }[] = []
   for (const day of week.days) for (const ex of day.exercises) current.push({ ex, dayOfWeek: day.dayOfWeek })
@@ -102,15 +120,26 @@ export function progressionBadges(week: Week, prevWeek: Week | null): Map<string
     }
   }
 
+  let older: Map<string, BadgeInfo> | undefined
   for (const { ex } of current) {
     const r = resolution.get(ex.id)
     const prevEx = r?.prevEx
     const matched = r?.matched ?? false
+    let progress = matched && prevEx != null && metProgression(prevEx.description, prevEx.setReps)
+    let lastReps = prevEx ? prevEx.setReps : null
+    if (prevEx && !logged(prevEx) && chain.length > 1) {
+      older ??= progressionBadges(chain[0], chain.slice(1))
+      const o = older.get(prevEx.id)
+      if (o?.lastReps) {
+        progress = matched && o.progress
+        lastReps = o.lastReps
+      }
+    }
     result.set(ex.id, {
       matched,
-      progress: matched && prevEx != null && metProgression(prevEx.description, prevEx.setReps),
+      progress,
       lastWeightText: prevEx ? prevEx.weightText || prevEx.prevWeightText || ex.prevWeightText : ex.prevWeightText,
-      lastReps: prevEx ? prevEx.setReps : null,
+      lastReps,
     })
   }
   return result

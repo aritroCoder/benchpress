@@ -4,7 +4,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
 import type { Week } from '../domain/types'
 import { DAY_NAMES, weekDateRange, weekLabel } from '../domain/dates'
-import { progressionBadges } from '../domain/progression'
+import { prevChain, progressionBadges } from '../domain/progression'
 import { ExerciseCard } from './components/ExerciseCard'
 
 function loggedDayCount(w: Week): number {
@@ -13,8 +13,7 @@ function loggedDayCount(w: Week): number {
 
 function WeekDetail({ week, weeks }: { week: Week; weeks: Week[] }) {
   const [editing, setEditing] = useState(false)
-  const prevWeek = weeks.find((w) => w.id === week.prevWeekId) ?? null
-  const badges = useMemo(() => progressionBadges(week, prevWeek), [week, prevWeek])
+  const badges = useMemo(() => progressionBadges(week, prevChain(week, weeks)), [week, weeks])
   const days = week.days.filter((d) => d.exercises.length > 0)
 
   return (

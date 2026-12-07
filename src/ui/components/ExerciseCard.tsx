@@ -68,11 +68,9 @@ interface Props {
   ex: Exercise
   badge?: BadgeInfo
   editable: boolean
-  /** false while the prev-week query is still resolving — gates weight auto-fill */
-  autofillReady?: boolean
 }
 
-export function ExerciseCard({ weekId, ex, badge, editable, autofillReady = true }: Props) {
+export function ExerciseCard({ weekId, ex, badge, editable }: Props) {
   const target = parseTarget(ex.description)
   const met = metProgression(ex.description, ex.setReps)
   const topCount = target
@@ -84,7 +82,7 @@ export function ExerciseCard({ weekId, ex, badge, editable, autofillReady = true
   const canAdd = editable && ex.setReps.length < cap
   const canRemove = editable && ex.setReps.length > 1
 
-  const [celebrate, setCelebrate] = useState(false)
+  const [celebrate, setCelebrate] = useState(met)
   const interacted = useRef(false)
   const prevMet = useRef(met)
 
@@ -101,26 +99,20 @@ export function ExerciseCard({ weekId, ex, badge, editable, autofillReady = true
       }, 1200)
       return () => clearTimeout(confirm) // met dropped back below top → cancel
     }
-    if (!met) setCelebrate(false)
+    setCelebrate(met)
   }, [met])
-
-  useEffect(() => {
-    if (!celebrate) return
-    const hide = setTimeout(() => setCelebrate(false), 1800)
-    return () => clearTimeout(hide)
-  }, [celebrate])
 
   const weight = useTextField(ex.weightText, (v) => void setWeightText(weekId, ex.id, v))
 
   // Weight defaults to last week's weight as a real (editable, committed) value.
   const autofilled = useRef(false)
   useEffect(() => {
-    if (!autofilled.current && autofillReady && editable && ex.weightText === '' && badge?.lastWeightText) {
+    if (!autofilled.current && editable && ex.weightText === '' && badge?.lastWeightText) {
       autofilled.current = true
       weight.onChange(badge.lastWeightText)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autofillReady, editable, ex.weightText, badge?.lastWeightText])
+  }, [editable, ex.weightText, badge?.lastWeightText])
 
   const fillFor = (i: number) => target?.repHigh ?? badge?.lastReps?.[i] ?? 10
 
@@ -160,7 +152,7 @@ export function ExerciseCard({ weekId, ex, badge, editable, autofillReady = true
               initial={{ opacity: 0, y: 4 }}
               animate={{ opacity: 1, y: 0 }}
               transition={fade}
-              title="all sets hit the top of the range last week — add weight"
+              title="all sets hit the top of the range last time — add weight"
             >
               <ArrowUp /> progress
             </motion.span>
@@ -171,7 +163,7 @@ export function ExerciseCard({ weekId, ex, badge, editable, autofillReady = true
       {ex.description && <p className="card-desc">{ex.description}</p>}
       {lastLine && (
         <p className="last-line">
-          <span className="last-label">last week</span> {lastLine}
+          <span className="last-label">last time</span> {lastLine}
         </p>
       )}
 

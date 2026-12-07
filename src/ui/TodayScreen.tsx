@@ -4,18 +4,12 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
 import type { Week } from '../domain/types'
 import { DAY_ABBR, DAY_NAMES, dayOfWeekMon0, mondayOf, todayDate, weekDateRange, weekLabel } from '../domain/dates'
-import { progressionBadges } from '../domain/progression'
+import { prevChain, progressionBadges } from '../domain/progression'
 import { ExerciseCard } from './components/ExerciseCard'
 
 
-function DayPage({ week, dayIdx, editable }: { week: Week; dayIdx: number; editable: boolean }) {
-  // wrapped in an object so "still loading" (undefined) is distinguishable from "no prev week"
-  const prevQ = useLiveQuery(
-    async () => ({ w: week.prevWeekId ? await db.weeks.get(week.prevWeekId) : undefined }),
-    [week.prevWeekId],
-  )
-  const prevWeek = prevQ?.w ?? null
-  const badges = useMemo(() => progressionBadges(week, prevWeek), [week, prevWeek])
+function DayPage({ week, weeks, dayIdx, editable }: { week: Week; weeks: Week[]; dayIdx: number; editable: boolean }) {
+  const badges = useMemo(() => progressionBadges(week, prevChain(week, weeks)), [week, weeks])
   const day = week.days[dayIdx]
   const isRest = day.exercises.length === 0
 
@@ -40,7 +34,6 @@ function DayPage({ week, dayIdx, editable }: { week: Week; dayIdx: number; edita
             ex={ex}
             badge={badges.get(ex.id)}
             editable={editable}
-            autofillReady={prevQ !== undefined}
           />
         ))
       )}
@@ -108,7 +101,7 @@ export function TodayScreen({ goPlan }: { goPlan: () => void }) {
             else if (info.offset.x > 56) go(dayIdx - 1)
           }}
         >
-          <DayPage week={week} dayIdx={dayIdx} editable={!previewMode} />
+          <DayPage week={week} weeks={weeks} dayIdx={dayIdx} editable={!previewMode} />
         </motion.div>
       </div>
 
