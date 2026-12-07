@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { motion } from 'motion/react'
+import { motion, MotionConfig } from 'motion/react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { ensureRolledOver, ensureSeeded } from '../db/repo'
 import { getDriveState, startAutoBackup } from '../backup/autoBackup'
@@ -68,22 +68,24 @@ export function App() {
   }
 
   return (
-    <div className="app">
-      <main className="main">
-        <motion.div
-          key={tab}
-          initial={{ x: dir * 8, opacity: 0 }}
-          animate={{ x: 0, opacity: 1 }}
-          transition={{ duration: 0.16, ease: 'easeOut' }}
-          className="screen-wrap"
-        >
-          {tab === 'today' && <TodayScreen goPlan={() => select('week')} />}
-          {tab === 'week' && <WeekEditorScreen />}
-          {tab === 'history' && <HistoryScreen />}
-          {tab === 'settings' && <SettingsScreen />}
-        </motion.div>
-      </main>
-      <TabBar tab={tab} onSelect={select} settingsDot={backupBroken} />
-    </div>
+    <MotionConfig reducedMotion="user">
+      <div className="app">
+        <main className="main">
+          <motion.div
+            key={tab}
+            initial={{ x: dir * 8, opacity: 0 }}
+            animate={{ x: 0, opacity: 1 }}
+            transition={{ duration: 0.16, ease: 'easeOut' }}
+            className="screen-wrap"
+          >
+            {tab === 'today' && <TodayScreen goPlan={() => select('week')} />}
+            {tab === 'week' && <WeekEditorScreen />}
+            {tab === 'history' && <HistoryScreen />}
+            {tab === 'settings' && <SettingsScreen />}
+          </motion.div>
+        </main>
+        <TabBar tab={tab} onSelect={select} settingsDot={backupBroken} />
+      </div>
+    </MotionConfig>
   )
 }

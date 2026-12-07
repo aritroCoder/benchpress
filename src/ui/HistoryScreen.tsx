@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
 import type { Week } from '../domain/types'
-import { DAY_NAMES, weekDateRange, weekLabel } from '../domain/dates'
+import { DAY_NAMES, mondayOf, todayDate, weekDateRange } from '../domain/dates'
 import { prevChain, progressionBadges } from '../domain/progression'
 import { ExerciseCard } from './components/ExerciseCard'
 
@@ -18,17 +18,21 @@ function WeekDetail({ week, weeks }: { week: Week; weeks: Week[] }) {
 
   return (
     <motion.div
-      className="week-detail"
+      className={editing ? 'week-detail editing' : 'week-detail'}
       initial={{ opacity: 0, height: 0 }}
       animate={{ opacity: 1, height: 'auto' }}
       exit={{ opacity: 0, height: 0 }}
       transition={{ type: 'spring', stiffness: 320, damping: 34 }}
     >
       <div className="detail-tools">
+        <span className="detail-note">
+          {editing
+            ? `Editing Week ${week.weekNumber} · ${weekDateRange(week)}. Changes save automatically.`
+            : `${loggedDayCount(week)} of ${days.length} days started`}
+        </span>
         <button type="button" className={editing ? 'toggle on' : 'toggle'} onClick={() => setEditing(!editing)}>
-          {editing ? 'done' : 'edit logs'}
+          {editing ? 'Done' : 'Edit logs'}
         </button>
-        {editing && <span className="detail-note">badges recompute live — fixing past logs is fine</span>}
       </div>
       {days.map((day) => (
         <div key={day.dayOfWeek} className="detail-day">
@@ -38,19 +42,35 @@ function WeekDetail({ week, weeks }: { week: Week; weeks: Week[] }) {
           </div>
           {editing
             ? day.exercises.map((ex) => (
-                <ExerciseCard key={ex.id} weekId={week.id} ex={ex} badge={badges.get(ex.id)} editable />
+                <ExerciseCard key={ex.id} weekId={week.id} ex={ex} badge={badges.get(ex.id)} editable startFolded={false} />
               ))
             : day.exercises.map((ex) => {
                 const b = badges.get(ex.id)
                 const logged = ex.setReps.filter((r) => r != null)
                 return (
-                  <div key={ex.id} className="detail-row">
+                  <div key={ex.id} className={logged.length > 0 ? 'detail-row' : 'detail-row skipped'}>
                     <span className="detail-name">
                       {ex.name}
-                      {b?.progress && <span className="mini-badge">↑</span>}
+                      {b?.progress && (
+                        <>
+                          <span className="mini-badge" aria-hidden>
+                            ↑
+                          </span>
+                          <span className="sr-only"> (add weight)</span>
+                        </>
+                      )}
                     </span>
-                    <span className="detail-reps">{logged.length > 0 ? logged.join(' · ') : '—'}</span>
-                    <span className="detail-wt">{ex.weightText}</span>
+                    <span className="detail-reps">
+                      {logged.length > 0
+                        ? ex.setReps.map((r, i) => (
+                            <span key={i}>
+                              {i > 0 && ' · '}
+                              {r ?? <span className="detail-miss">–</span>}
+                            </span>
+                          ))
+                        : 'Not logged'}
+                    </span>
+                    {ex.weightText && <span className="detail-wt">{ex.weightText}</span>}
                   </div>
                 )
               })}
@@ -66,6 +86,7 @@ export function HistoryScreen() {
 
   if (!weeks || weeks.length === 0) return null
 
+  const thisWeekId = mondayOf(todayDate())
   const byMeso = new Map<number, Week[]>()
   for (const w of [...weeks].reverse()) {
     const list = byMeso.get(w.mesoNumber) ?? []
@@ -83,10 +104,26 @@ export function HistoryScreen() {
           <h2 className="meso-title">Mesocycle {meso}</h2>
           {mesoWeeks.map((w) => (
             <div key={w.id} className="week-item">
-              <button type="button" className="week-row" onClick={() => setOpenId(openId === w.id ? null : w.id)}>
-                <span className="week-row-label">{weekLabel(w)}</span>
-                <span className="week-row-range">{weekDateRange(w)}</span>
-                <span className="week-row-count">{loggedDayCount(w)}d logged</span>
+              <button
+                type="button"
+                className="week-row"
+                aria-expanded={openId === w.id}
+                onClick={() => setOpenId(openId === w.id ? null : w.id)}
+              >
+                <span className="week-row-text">
+                  <span className="week-row-label">
+                    Week {w.weekNumber}
+                    {w.id === thisWeekId && <span className="current-tag">Current</span>}
+                    {w.id > thisWeekId && <span className="current-tag">Upcoming</span>}
+                  </span>
+                  <span className="week-row-range">
+                    {weekDateRange(w)} · {loggedDayCount(w)} of {w.days.filter((d) => d.exercises.length > 0).length} days
+                    started
+                  </span>
+                </span>
+                <svg className="chevron" viewBox="0 0 16 16" width="16" height="16" aria-hidden>
+                  <path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
               </button>
               <AnimatePresence initial={false}>
                 {openId === w.id && <WeekDetail key="detail" week={w} weeks={weeks} />}

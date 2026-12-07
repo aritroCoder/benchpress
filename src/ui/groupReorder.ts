@@ -14,3 +14,14 @@ export function collapseBlock(
   const insertAt = order.slice(0, i).filter((id) => !selected.has(id)).length
   return [...rest.slice(0, insertAt), ...block, ...rest.slice(insertAt)]
 }
+
+/** Tap reorder: the selection becomes one block and moves past one unselected neighbour. */
+export function moveBlock(order: readonly string[], selected: ReadonlySet<string>, delta: -1 | 1): string[] {
+  const first = order.findIndex((id) => selected.has(id))
+  if (first < 0) return [...order]
+  const block = order.filter((id) => selected.has(id))
+  const rest = order.filter((id) => !selected.has(id))
+  const before = order.slice(0, first).filter((id) => !selected.has(id)).length
+  const pos = Math.max(0, Math.min(rest.length, before + delta))
+  return [...rest.slice(0, pos), ...block, ...rest.slice(pos)]
+}

@@ -1,24 +1,47 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'motion/react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
-import type { Week } from '../domain/types'
-import { DAY_ABBR, DAY_NAMES, dayOfWeekMon0, mondayOf, todayDate, weekDateRange, weekLabel } from '../domain/dates'
+import type { Exercise, Week } from '../domain/types'
+import { DAY_ABBR, DAY_NAMES, dayOfWeekMon0, mondayOf, todayDate, weekDateRange } from '../domain/dates'
 import { prevChain, progressionBadges } from '../domain/progression'
 import { ExerciseCard } from './components/ExerciseCard'
-
 
 function DayPage({ week, weeks, dayIdx, editable }: { week: Week; weeks: Week[]; dayIdx: number; editable: boolean }) {
   const badges = useMemo(() => progressionBadges(week, prevChain(week, weeks)), [week, weeks])
   const day = week.days[dayIdx]
   const isRest = day.exercises.length === 0
+  // Up next = the exercise the lifter is on until it's finished, then the next unfinished one in plan order.
+  const [onExId, setOnExId] = useState<string>()
+  const open = (e: Exercise) => e.setReps.some((r) => r == null)
+  const onIdx = day.exercises.findIndex((e) => e.id === onExId)
+  const started = (e: Exercise) => open(e) && e.setReps.some((r) => r != null)
+  const nextExId = (
+    onIdx >= 0
+      ? (day.exercises.slice(onIdx).find(open) ?? day.exercises.find(open))
+      : (day.exercises.find(started) ?? day.exercises.find(open))
+  )?.id
+
+  // reopening a partly logged day: bring the next set into view if it would sit below the tab bar
+  const pageRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!day.exercises.some((e) => e.setReps.some((r) => r != null))) return
+    const row = pageRef.current?.querySelector('.set-row.next')
+    const card = row?.closest('.card')
+    if (!row || !card) return
+    const top = (document.querySelector('.day-chips')?.getBoundingClientRect().height ?? 0) + 8
+    const bottom = (document.querySelector('.tabbar')?.getBoundingClientRect().top ?? window.innerHeight) - 8
+    const r = row.getBoundingClientRect()
+    if (r.bottom <= bottom) return
+    // keep the exercise title in view when title and row fit together, else just land the row
+    const c = card.getBoundingClientRect()
+    const dy = r.bottom - c.top <= bottom - top ? c.top - top : r.bottom - bottom
+    window.scrollTo({ top: window.scrollY + dy })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   return (
-    <div className="day-page">
-      <div className="day-head">
-        <h2>{DAY_NAMES[day.dayOfWeek]}</h2>
-        {day.split && <span className="split-tag">{day.split}</span>}
-      </div>
+    <div className="day-page" ref={pageRef}>
       {isRest ? (
         <div className="empty-state">
           <p className="empty-big">{day.split.toLowerCase() === 'rest' ? 'Rest day' : 'Nothing planned'}</p>
@@ -34,6 +57,9 @@ function DayPage({ week, weeks, dayIdx, editable }: { week: Week; weeks: Week[];
             ex={ex}
             badge={badges.get(ex.id)}
             editable={editable}
+            autofillWeight
+            current={editable && ex.id === nextExId}
+            onInteract={() => setOnExId(ex.id)}
           />
         ))
       )}
@@ -62,19 +88,58 @@ export function TodayScreen({ goPlan }: { goPlan: () => void }) {
     if (n < 0 || n > 6 || n === dayIdx) return
     dirRef.current = n > dayIdx ? 1 : -1
     setDayIdx(n)
+    window.scrollTo({ top: 0 })
   }
+
+  const todayIdx = dayOfWeekMon0(today)
+  const day = week.days[dayIdx]
 
   return (
     <div className="screen">
-      <header className="screen-head">
-        <h1>{weekLabel(week)}</h1>
-        <span className="date-range">{weekDateRange(week)}</span>
+      <header className="today-head">
+        <h1>
+          {!previewMode && dayIdx === todayIdx ? 'Today' : DAY_NAMES[dayIdx]}
+          {day.split && ` · ${day.split}`}
+        </h1>
+        <p className="eyebrow">Week {week.weekNumber} · {weekDateRange(week)}</p>
       </header>
+
+      <nav className="day-chips" aria-label="Day of week">
+        {week.days.map((d, i) => {
+          const isToday = !previewMode && i === todayIdx
+          const logged = d.exercises.some((e) => e.setReps.some((r) => r != null))
+          const done = d.exercises.length > 0 && d.exercises.every((e) => e.setReps.every((r) => r != null))
+          return (
+            <button
+              key={i}
+              type="button"
+              className={`chip${i === dayIdx ? ' active' : ''}${isToday ? ' today' : ''}`}
+              onClick={() => go(i)}
+              aria-pressed={i === dayIdx}
+              aria-current={isToday ? 'date' : undefined}
+              aria-label={`${DAY_NAMES[i]}${d.split ? `, ${d.split}` : ''}${isToday ? ', today' : ''}${done ? ', all sets logged' : logged ? ', partly logged' : ''}`}
+            >
+              {i === dayIdx && (
+                <motion.span className="chip-ind" layoutId="chip-ind" transition={{ duration: 0.18, ease: 'easeOut' }} />
+              )}
+              <span className="chip-day">{isToday ? 'Today' : DAY_ABBR[i]}</span>
+              <span className="chip-split">{d.split}</span>
+              {done ? (
+                <svg className="chip-mark done" viewBox="0 0 12 12" aria-hidden>
+                  <path d="M2.5 6.5 5 9l4.5-6" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              ) : (
+                <span className={logged ? 'chip-mark on' : 'chip-mark'} />
+              )}
+            </button>
+          )
+        })}
+      </nav>
 
       {previewMode && (
         <div className="banner">
           <span>
-            Next week is ready — starts Monday. <strong>View only until then.</strong>
+            Next week starts Monday. <strong>View only until then.</strong>
           </span>
         </div>
       )}
@@ -103,26 +168,6 @@ export function TodayScreen({ goPlan }: { goPlan: () => void }) {
         >
           <DayPage week={week} weeks={weeks} dayIdx={dayIdx} editable={!previewMode} />
         </motion.div>
-      </div>
-
-      <div className="day-chips">
-        {week.days.map((d, i) => (
-          <button
-            key={i}
-            type="button"
-            className={i === dayIdx ? 'chip active' : 'chip'}
-            onClick={() => go(i)}
-          >
-            {i === dayIdx && (
-              <motion.span className="chip-ind" layoutId="chip-ind" transition={{ duration: 0.18, ease: 'easeOut' }} />
-            )}
-            <span className="chip-day">
-              {DAY_ABBR[i]}
-              {!previewMode && i === dayOfWeekMon0(today) && <span className="today-dot" />}
-            </span>
-            <span className="chip-split">{d.split ? d.split[0] : '·'}</span>
-          </button>
-        ))}
       </div>
     </div>
   )

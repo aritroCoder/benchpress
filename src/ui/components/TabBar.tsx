@@ -7,7 +7,7 @@ const LABELS: Record<Tab, string> = { today: 'Today', week: 'Plan', history: 'Hi
 
 const ICONS: Record<Tab, string> = {
   // dumbbell / clipboard / clock / gear — simple stroke paths in a 24×24 box
-  today: 'M2 12h2m16 0h2M6 8v8M10 6v12M14 6v12M18 8v8M7 12h10',
+  today: 'M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11',
   week: 'M8 4h8m-9 3h10a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1zm2 5h6m-6 4h4',
   history: 'M12 8v4l3 2m6-2a9 9 0 1 1-9-9 9 9 0 0 1 9 9z',
   settings:
@@ -25,7 +25,7 @@ export function TabBar({
   settingsDot?: boolean
 }) {
   return (
-    <nav className="tabbar">
+    <nav className="tabbar" aria-label="Main">
       {TABS.map((t) => (
         <motion.button
           key={t}
@@ -33,13 +33,17 @@ export function TabBar({
           className={t === tab ? 'tab active' : 'tab'}
           whileTap={{ scale: 0.92 }}
           onClick={() => onSelect(t)}
+          aria-current={t === tab ? 'page' : undefined}
         >
+          <span className="tab-icon">
           {t === tab && <motion.span className="tab-ind" layoutId="tab-ind" transition={{ duration: 0.18, ease: 'easeOut' }} />}
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth={t === tab ? 2.2 : 1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             <path d={ICONS[t]} />
           </svg>
-          {t === 'settings' && settingsDot && <span className="tab-dot" />}
+          </span>
+          {t === 'settings' && settingsDot && <span className="tab-dot" aria-hidden />}
           <span>{LABELS[t]}</span>
+          {t === 'settings' && settingsDot && <span className="sr-only">, needs attention</span>}
         </motion.button>
       ))}
     </nav>

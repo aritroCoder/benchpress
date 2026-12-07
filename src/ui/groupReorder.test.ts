@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { collapseBlock } from './groupReorder'
+import { collapseBlock, moveBlock } from './groupReorder'
 
 const PLAN = ['w', 'b', 'd', 't', 'o']
 
@@ -48,5 +48,18 @@ describe('collapseBlock', () => {
 
   it('selected ids not present in this day are ignored, result stays a permutation', () => {
     expect(collapseBlock(['w', 'b', 'd'], 'b', new Set(['b', 'zz']), ['w', 'b', 'd', 'zz'])).toEqual(['w', 'b', 'd'])
+  })
+})
+
+describe('moveBlock', () => {
+  const O = ['a', 'b', 'c', 'd', 'e']
+  it('moves a split selection as one block past one neighbour', () => {
+    expect(moveBlock(O, new Set(['b', 'd']), 1)).toEqual(['a', 'c', 'b', 'd', 'e'])
+    expect(moveBlock(O, new Set(['b', 'd']), -1)).toEqual(['b', 'd', 'a', 'c', 'e'])
+  })
+  it('clamps at the ends and ignores an empty selection', () => {
+    expect(moveBlock(O, new Set(['a']), -1)).toEqual(O)
+    expect(moveBlock(O, new Set(['e']), 1)).toEqual(O)
+    expect(moveBlock(O, new Set(), 1)).toEqual(O)
   })
 })

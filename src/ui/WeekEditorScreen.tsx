@@ -17,7 +17,19 @@ import {
 } from '../db/repo'
 import { useTextField } from './useTextField'
 import { haptics } from './haptics'
-import { collapseBlock } from './groupReorder'
+import { collapseBlock, moveBlock } from './groupReorder'
+
+function Icon({ d, size = 18 }: { d: string; size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d={d} />
+    </svg>
+  )
+}
+const GRIP = 'M6 4.5h.01M12 4.5h.01M6 9h.01M12 9h.01M6 13.5h.01M12 13.5h.01'
+const CROSS = 'M5 5l8 8M13 5l-8 8'
+const BACK = 'M11 4 6 9l5 5'
+const TICK = 'M4.5 9.5 7.5 12.5 13.5 5.5'
 
 function hasLoggedData(ex: Exercise): boolean {
   return ex.weightText.trim() !== '' || ex.setReps.some((r) => r != null)
@@ -31,6 +43,10 @@ function ExerciseEditorRow({
   onToggle,
   groupDrag,
   onGroupDrop,
+  onMove,
+  onGroupMove,
+  isFirst,
+  isLast,
 }: {
   weekId: string
   ex: Exercise
@@ -39,54 +55,86 @@ function ExerciseEditorRow({
   onToggle: () => void
   groupDrag: boolean
   onGroupDrop: (draggedId: string) => void
+  onMove: (delta: -1 | 1) => void
+  onGroupMove: (delta: -1 | 1) => void
+  isFirst: boolean
+  isLast: boolean
 }) {
   const controls = useDragControls()
+  // tapping the grip (without dragging) offers Move up / Move down — reordering without a drag gesture
+  const [moveMenu, setMoveMenu] = useState(false)
+  const dragged = useRef(false)
+  const gripRef = useRef<HTMLButtonElement>(null)
+  const toggleMenu = () => {
+    if (!dragged.current) setMoveMenu(!moveMenu)
+    dragged.current = false
+  }
+  const closeMenu = () => {
+    setMoveMenu(false)
+    requestAnimationFrame(() => gripRef.current?.focus())
+  }
+  const groupMenu = selectMode && groupDrag && isSelected
+  const canReorder = !selectMode || groupMenu
   const name = useTextField(ex.name, (v) => void setExerciseName(weekId, ex.id, v))
   const desc = useTextField(ex.description, (v) => void setExerciseDescription(weekId, ex.id, v))
   const target = parseTarget(desc.text)
 
   const del = () => {
-    if (hasLoggedData(ex) && !window.confirm(`Delete "${ex.name}"? It has logged sets/weights this week.`)) return
+    const why = hasLoggedData(ex) ? ' It has logged sets/weights this week.' : ''
+    if ((why || ex.description.trim()) && !window.confirm(`Delete "${ex.name}"?${why}`)) return
     void removeExercise(weekId, ex.id)
   }
+
+  const grip = (
+    <button
+      ref={gripRef}
+      type="button"
+      className="drag-handle"
+      aria-label={groupMenu ? 'reorder selected exercises' : `reorder ${ex.name}`}
+      aria-expanded={moveMenu}
+      onPointerDown={(e) => {
+        e.preventDefault()
+        dragged.current = false
+        controls.start(e)
+      }}
+      onClick={toggleMenu}
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+          e.preventDefault()
+          const delta = e.key === 'ArrowUp' ? -1 : 1
+          if (groupMenu) onGroupMove(delta)
+          else onMove(delta)
+        }
+      }}
+    >
+      <Icon d={GRIP} />
+    </button>
+  )
 
   return (
     <Reorder.Item
       value={ex.id}
       dragListener={false}
       dragControls={controls}
-      className={selectMode ? (isSelected ? 'editor-row selectable selected' : 'editor-row selectable') : 'editor-row'}
+      className={`editor-row${selectMode ? ' selectable' : ''}${selectMode && isSelected ? ' selected' : ''}${moveMenu && canReorder ? ' moving' : ''}`}
       layout
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, height: 0 }}
-      role={selectMode ? 'checkbox' : undefined}
-      aria-checked={selectMode ? isSelected : undefined}
-      onClick={selectMode ? onToggle : undefined}
+      onDragStart={() => (dragged.current = true)}
       onDragEnd={selectMode && groupDrag ? () => onGroupDrop(ex.id) : undefined}
     >
+      {!selectMode && grip}
       {selectMode ? (
-        <span className={isSelected ? 'check-dot on' : 'check-dot'} aria-hidden>
-          {isSelected ? '✓' : ''}
-        </span>
-      ) : (
-        <button
-          type="button"
-          className="drag-handle"
-          aria-label="reorder"
-          onPointerDown={(e) => {
-            e.preventDefault()
-            controls.start(e)
-          }}
-        >
-          ⠿
+        <button type="button" className="select-toggle" role="checkbox" aria-checked={isSelected} onClick={onToggle}>
+          <span className={isSelected ? 'check-dot on' : 'check-dot'} aria-hidden>
+            {isSelected && <Icon d={TICK} size={14} />}
+          </span>
+          <span className="editor-fields select-fields">
+            <span className="select-name">{ex.name}</span>
+            {ex.description && <span className="select-desc">{ex.description}</span>}
+          </span>
         </button>
-      )}
-      {selectMode ? (
-        <div className="editor-fields select-fields">
-          <span className="select-name">{ex.name}</span>
-          {ex.description && <span className="select-desc">{ex.description}</span>}
-        </div>
       ) : (
         <div className="editor-fields">
           <input
@@ -94,42 +142,58 @@ function ExerciseEditorRow({
             value={name.text}
             onChange={(e) => name.onChange(e.target.value)}
             onBlur={name.flush}
-            placeholder="exercise name"
+            placeholder="Exercise name"
+            aria-label="Exercise name"
           />
           <input
             className="editor-desc"
             value={desc.text}
             onChange={(e) => desc.onChange(e.target.value)}
             onBlur={desc.flush}
-            placeholder="target — e.g. 3 sets × 8–12 reps, form cues"
+            placeholder="Add target, e.g. 3 × 8–12"
+            aria-label={`${ex.name} target`}
+            aria-describedby={desc.text.trim() !== '' && !target ? `${ex.id}-target-hint` : undefined}
             autoCapitalize="off"
           />
-          <span className={target ? 'target-hint ok' : 'target-hint warn'}>
-            {target
-              ? `${target.sets} × ${target.repLow}–${target.repHigh}`
-              : 'not parseable — no progression tracking'}
-          </span>
+          {desc.text.trim() !== '' && !target && (
+            <span className="target-hint" id={`${ex.id}-target-hint`}>
+              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden>
+                <circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+                <path d="M8 7.2v4M8 4.8v.01" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+              </svg>
+              <span>For progression, try <span className="target-example">3 × 8–12</span></span>
+            </span>
+          )}
         </div>
       )}
-      {selectMode && groupDrag && isSelected && (
-        <button
-          type="button"
-          className="drag-handle"
-          aria-label="reorder selection"
-          onPointerDown={(e) => {
-            e.preventDefault()
-            e.stopPropagation()
-            controls.start(e)
-          }}
-          onClick={(e) => e.stopPropagation()}
-        >
-          ⠿
-        </button>
-      )}
+      {groupMenu && grip}
       {!selectMode && (
-        <motion.button type="button" className="del-btn" whileTap={{ scale: 0.88 }} onClick={del} aria-label="delete">
-          ✕
+        <motion.button type="button" className="del-btn" whileTap={{ scale: 0.88 }} onClick={del} aria-label={`delete ${ex.name}`}>
+          <Icon d={CROSS} size={16} />
         </motion.button>
+      )}
+      {moveMenu && canReorder && (
+        <div className="move-menu" role="group" aria-label={groupMenu ? 'move selected exercises' : `move ${ex.name}`}>
+          <button
+            type="button"
+            className="move-btn"
+            disabled={!groupMenu && isFirst}
+            onClick={() => (groupMenu ? onGroupMove(-1) : onMove(-1))}
+          >
+            ↑ {groupMenu ? 'Selection up' : 'Move up'}
+          </button>
+          <button
+            type="button"
+            className="move-btn"
+            disabled={!groupMenu && isLast}
+            onClick={() => (groupMenu ? onGroupMove(1) : onMove(1))}
+          >
+            ↓ {groupMenu ? 'Selection down' : 'Move down'}
+          </button>
+          <button type="button" className="move-btn done" onClick={closeMenu}>
+            Done
+          </button>
+        </div>
       )}
     </Reorder.Item>
   )
@@ -165,6 +229,23 @@ function DayEditor({
   const byId = new Map(day.exercises.map((e) => [e.id, e]))
 
   // group drag persists once, on drop — the whole selection lands as one block
+  const move = (id: string, delta: -1 | 1) => {
+    const next = [...orderRef.current]
+    const i = next.indexOf(id)
+    const j = i + delta
+    if (i < 0 || j < 0 || j >= next.length) return
+    ;[next[i], next[j]] = [next[j], next[i]]
+    setOrder(next)
+    void setExerciseOrder(week.id, day.dayOfWeek, next)
+  }
+
+  // the selection moves as one block past its unselected neighbour
+  const groupMove = (delta: -1 | 1) => {
+    const next = moveBlock(orderRef.current, selected, delta)
+    setOrder(next)
+    void setExerciseOrder(week.id, day.dayOfWeek, next)
+  }
+
   const onGroupDrop = (draggedId: string) => {
     const next = collapseBlock(
       orderRef.current,
@@ -180,13 +261,18 @@ function DayEditor({
     <section className="day-editor">
       <div className="day-editor-head">
         <h3>{DAY_NAMES[day.dayOfWeek]}</h3>
-        <input
-          className="split-input"
-          value={split.text}
-          onChange={(e) => split.onChange(e.target.value)}
-          onBlur={split.flush}
-          placeholder="split"
-        />
+        {selectMode ? (
+          day.split && <span className="split-tag split-static">{day.split}</span>
+        ) : (
+          <input
+            className="split-input"
+            value={split.text}
+            onChange={(e) => split.onChange(e.target.value)}
+            onBlur={split.flush}
+            placeholder="Split"
+            aria-label={`${DAY_NAMES[day.dayOfWeek]} split`}
+          />
+        )}
       </div>
       <Reorder.Group
         axis="y"
@@ -198,7 +284,7 @@ function DayEditor({
         as="div"
       >
         <AnimatePresence initial={false}>
-          {order.map((id) => {
+          {order.map((id, idx) => {
             const ex = byId.get(id)
             return ex ? (
               <ExerciseEditorRow
@@ -210,6 +296,10 @@ function DayEditor({
                 onToggle={() => onToggle(id)}
                 groupDrag={groupDrag}
                 onGroupDrop={onGroupDrop}
+                onMove={(d) => move(id, d)}
+                onGroupMove={groupMove}
+                isFirst={idx === 0}
+                isLast={idx === order.length - 1}
               />
             ) : null
           })}
@@ -222,17 +312,33 @@ function DayEditor({
           whileTap={{ scale: 0.95 }}
           onClick={() => void addExercise(week.id, day.dayOfWeek, 'New exercise', '')}
         >
-          ＋ Add exercise
+          + Add exercise
         </motion.button>
       )}
     </section>
   )
 }
 
-function PlanEditor({ week }: { week: Week }) {
+function PlanEditor({
+  week,
+  weeks,
+  isPast,
+  onPickWeek,
+}: {
+  week: Week
+  weeks: Week[]
+  isPast: boolean
+  onPickWeek: (id: string) => void
+}) {
   const [selectMode, setSelectMode] = useState(false)
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
   const [pending, setPending] = useState<'copy' | 'move' | null>(null)
+  const [toast, setToast] = useState('')
+  useEffect(() => {
+    if (!toast) return
+    const t = setTimeout(() => setToast(''), 2600)
+    return () => clearTimeout(t)
+  }, [toast])
 
   const exitSelect = () => {
     setSelectMode(false)
@@ -248,12 +354,27 @@ function PlanEditor({ week }: { week: Week }) {
       return next
     })
 
-  const apply = (dayOfWeek: number) => {
+  const selectBtn = useRef<HTMLButtonElement>(null)
+  const barRef = useRef<HTMLDivElement>(null)
+  const focusIn = (sel: string) => requestAnimationFrame(() => barRef.current?.querySelector<HTMLElement>(sel)?.focus())
+
+  const apply = async (dayOfWeek: number) => {
     if (selected.size === 0 || !pending) return
     const op = pending === 'copy' ? copyExercisesToDay : moveExercisesToDay
-    void op(week.id, [...selected], dayOfWeek)
+    const n = selected.size
+    const split = week.days[dayOfWeek].split
+    try {
+      await op(week.id, [...selected], dayOfWeek)
+    } catch {
+      setToast(`Couldn't ${pending} the selected exercises. Try again.`)
+      return
+    }
     haptics.commit()
+    setToast(
+      `${pending === 'copy' ? 'Copied' : 'Moved'} ${n} exercise${n === 1 ? '' : 's'} to ${DAY_NAMES[dayOfWeek]}${split ? ` · ${split}` : ''}`,
+    )
     exitSelect()
+    requestAnimationFrame(() => selectBtn.current?.focus())
   }
 
   // group drag is offered only when every selected exercise lives on one day
@@ -269,15 +390,36 @@ function PlanEditor({ week }: { week: Week }) {
 
   return (
     <>
-      <div className="plan-tools">
-        <button
-          type="button"
-          className={selectMode ? 'toggle on' : 'toggle'}
-          onClick={() => (selectMode ? exitSelect() : setSelectMode(true))}
+      <header className="plan-head">
+        <div className="plan-title">
+          <h1>Plan</h1>
+          <button
+            ref={selectBtn}
+            type="button"
+            className={selectMode ? 'toggle on' : 'toggle'}
+            onClick={() => (selectMode ? exitSelect() : setSelectMode(true))}
+          >
+            {selectMode ? 'Done' : 'Select'}
+          </button>
+        </div>
+        <select
+          className="week-select"
+          value={week.id}
+          onChange={(e) => onPickWeek(e.target.value)}
+          aria-label="Week to edit"
         >
-          {selectMode ? 'Done' : 'Select'}
-        </button>
-      </div>
+          {[...weeks].reverse().map((w) => (
+            <option key={w.id} value={w.id}>
+              {weekLabel(w)} · {weekDateRange(w)}
+            </option>
+          ))}
+        </select>
+      </header>
+      {isPast && (
+        <div className="banner banner-muted">
+          <span>Edits apply only to this past week. Only the latest week is copied on Sunday.</span>
+        </div>
+      )}
       {week.days.map((day) => (
         <DayEditor
           key={`${week.id}:${day.dayOfWeek}`}
@@ -289,10 +431,27 @@ function PlanEditor({ week }: { week: Week }) {
           groupDrag={selectMode && dragDay === day.dayOfWeek}
         />
       ))}
+      <div className="toast-region" role="status" aria-live="polite">
+        <AnimatePresence>
+          {toast && (
+            <motion.p
+              key={toast}
+              className="toast"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.18, ease: 'easeOut' }}
+            >
+              {toast}
+            </motion.p>
+          )}
+        </AnimatePresence>
+      </div>
       <AnimatePresence>
         {selectMode && (
           <motion.div
-            className="select-bar"
+            ref={barRef}
+            className={pending ? 'select-bar picking' : 'select-bar'}
             initial={{ y: 20, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 20, opacity: 0 }}
@@ -303,9 +462,12 @@ function PlanEditor({ week }: { week: Week }) {
                 <span className="select-count">{selected.size} selected</span>
                 <button
                   type="button"
-                  className="select-action"
+                  className="select-action secondary"
                   disabled={selected.size === 0}
-                  onClick={() => setPending('copy')}
+                  onClick={() => {
+                    setPending('copy')
+                    focusIn('.select-day:not(:disabled)')
+                  }}
                 >
                   Copy to…
                 </button>
@@ -313,21 +475,42 @@ function PlanEditor({ week }: { week: Week }) {
                   type="button"
                   className="select-action"
                   disabled={selected.size === 0}
-                  onClick={() => setPending('move')}
+                  onClick={() => {
+                    setPending('move')
+                    focusIn('.select-day:not(:disabled)')
+                  }}
                 >
                   Move to…
                 </button>
               </>
             ) : (
               <>
-                <button type="button" className="select-back" onClick={() => setPending(null)} aria-label="back">
-                  ‹
+                <button
+                  type="button"
+                  className="select-back"
+                  onClick={() => {
+                    focusIn(pending === 'copy' ? '.select-action.secondary' : '.select-action:not(.secondary)')
+                    setPending(null)
+                  }}
+                  aria-label="back"
+                >
+                  <Icon d={BACK} size={20} />
                 </button>
-                <span className="select-verb">{pending === 'copy' ? 'Copy to' : 'Move to'}</span>
+                <span className="select-verb">
+                  {pending === 'copy' ? 'Copy' : 'Move'} {selected.size} to…
+                </span>
                 <div className="select-days">
                   {DAY_ABBR.map((abbr, i) => (
-                    <button key={abbr} type="button" className="select-day" onClick={() => apply(i)}>
-                      {abbr}
+                    <button
+                      key={abbr}
+                      type="button"
+                      className="select-day"
+                      disabled={pending === 'move' && dragDay === i}
+                      onClick={() => void apply(i)}
+                      aria-label={`${DAY_NAMES[i]}${week.days[i].split ? `, ${week.days[i].split}` : ''}${pending === 'move' && dragDay === i ? ', source day' : ''}`}
+                    >
+                      <span className="select-day-abbr">{abbr}</span>
+                      <span className="select-day-split">{week.days[i].split}</span>
                     </button>
                   ))}
                 </div>
@@ -352,22 +535,7 @@ export function WeekEditorScreen() {
 
   return (
     <div className="screen">
-      <header className="screen-head">
-        <h1>Plan</h1>
-        <select className="week-select" value={week.id} onChange={(e) => setSelectedId(e.target.value)}>
-          {[...weeks].reverse().map((w) => (
-            <option key={w.id} value={w.id}>
-              {weekLabel(w)} · {weekDateRange(w)}
-            </option>
-          ))}
-        </select>
-      </header>
-      {isPast && (
-        <div className="banner banner-muted">
-          <span>Past week — edits here never carry forward. Only the latest week is copied on Sunday.</span>
-        </div>
-      )}
-      <PlanEditor key={week.id} week={week} />
+      <PlanEditor key={week.id} week={week} weeks={weeks} isPast={isPast} onPickWeek={setSelectedId} />
     </div>
   )
 }

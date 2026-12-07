@@ -37,6 +37,8 @@ export function SettingsScreen() {
   const [usage, setUsage] = useState<string>('')
   const [status, setStatus] = useState<string>('')
   const [showRevokeHint, setShowRevokeHint] = useState(false)
+  // connect found an existing Drive backup: the three choices are shown together in the Drive card
+  const [driveChoice, setDriveChoice] = useState<RemoteBackup | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const weekCount = useLiveQuery(() => db.weeks.count(), [])
   const lastExport = useLiveQuery(() => getLastExportAt(), [])
@@ -50,8 +52,9 @@ export function SettingsScreen() {
   }, [])
 
   const requestPersist = async () => {
-    const ok = await navigator.storage?.persist?.()
-    setPersisted(ok ?? false)
+    const ok = (await navigator.storage?.persist?.()) ?? false
+    setPersisted(ok)
+    setStatus(ok ? 'Browser storage is now protected.' : 'The browser declined the request. Keep downloading backups.')
   }
 
   const doExport = async () => {
@@ -103,16 +106,24 @@ export function SettingsScreen() {
         setStatus('Connected. First backup uploaded.')
         return
       }
-      const when = remote.exportedAtMs ? isoLocalDate(new Date(remote.exportedAtMs)) : 'an unknown date'
-      if (
-        window.confirm(
-          `Found a Drive backup from ${when}.\n\nOK — restore it onto this device (replaces current data).\nCancel — keep this device's data (the Drive backup will be overwritten).`,
-        )
-      ) {
-        await runDriveRestore(remote)
-      } else {
+      setDriveChoice(remote)
+    } catch (e) {
+      setStatus(e instanceof Error ? e.message : 'connect failed')
+    }
+  }
+
+  const resolveDriveChoice = async (choice: 'restore' | 'replace' | 'cancel') => {
+    const remote = driveChoice
+    setDriveChoice(null)
+    if (!remote) return
+    try {
+      if (choice === 'restore') await runDriveRestore(remote)
+      else if (choice === 'replace') {
         await backupNow(true)
         setStatus("Connected. Drive backup replaced with this device's data.")
+      } else {
+        await disconnectDrive()
+        setStatus('Not connected. Nothing was changed.')
       }
     } catch (e) {
       setStatus(e instanceof Error ? e.message : 'connect failed')
@@ -154,10 +165,13 @@ export function SettingsScreen() {
   }
 
   const doReset = async () => {
-    if (!window.confirm('Reset to the original Mesocycle 9 seed? ALL logged data will be lost.')) return
+    if (!window.confirm('Reset to the original Mesocycle 9 plan? ALL logged data will be lost.')) return
     await resetToSeed()
-    setStatus('Reset to seed.')
+    setStatus('All data reset to the original plan.')
   }
+
+  // ponytail: a fixed 7-day staleness threshold; make it configurable if it ever nags
+  const exportStale = lastExport == null || lastExport <= 0 || Date.now() - lastExport > 7 * 864e5
 
   return (
     <div className="screen">
@@ -165,18 +179,24 @@ export function SettingsScreen() {
         <h1>Settings</h1>
       </header>
 
+      <div className="settings-status" role="status" aria-live="polite">
+        {status && <p className="banner">{status}</p>}
+      </div>
+
       <section className="settings-group">
-        <h2>Backup</h2>
-        <p className="settings-note">
-          Your data lives only in this browser. The export file is the real backup — take one regularly.
-          {lastExport != null && lastExport > 0 ? ` Last export: ${isoLocalDate(new Date(lastExport))}` : ' Never exported yet.'}
+        <h2>Backup file</h2>
+        <p className="settings-note">Keep a copy outside this browser.</p>
+        <p className={lastExport != null && lastExport > 0 ? 'settings-note' : 'settings-note nudge'}>
+          {lastExport != null && lastExport > 0 ? `Last download: ${isoLocalDate(new Date(lastExport))}` : 'No backup downloaded yet.'}
         </p>
-        <button type="button" className="btn primary" onClick={() => void doExport()}>
-          Export JSON
-        </button>
-        <button type="button" className="btn" onClick={() => fileRef.current?.click()}>
-          Import backup…
-        </button>
+        <div className="btn-row">
+          <button type="button" className={exportStale ? 'btn primary' : 'btn'} onClick={() => void doExport()}>
+            Download backup
+          </button>
+          <button type="button" className="btn" onClick={() => fileRef.current?.click()}>
+            Restore file…
+          </button>
+        </div>
         <input
           ref={fileRef}
           type="file"
@@ -191,11 +211,30 @@ export function SettingsScreen() {
       </section>
 
       <section className="settings-group">
-        <h2>Cloud backup</h2>
-        {drive?.connected ? (
+        <h2>Google Drive backup</h2>
+        {driveChoice ? (
+          <>
+            <p className="settings-note nudge">
+              Found a Drive backup from{' '}
+              {driveChoice.exportedAtMs ? isoLocalDate(new Date(driveChoice.exportedAtMs)) : 'an unknown date'}. Which copy
+              should win?
+            </p>
+            <button type="button" className="btn" onClick={() => void resolveDriveChoice('restore')}>
+              Restore Drive backup here
+            </button>
+            <p className="btn-caption">Replaces the workouts on this device.</p>
+            <button type="button" className="btn" onClick={() => void resolveDriveChoice('replace')}>
+              Replace Drive backup with this device
+            </button>
+            <p className="btn-caption">Overwrites the copy in Drive.</p>
+            <button type="button" className="btn" onClick={() => void resolveDriveChoice('cancel')}>
+              Cancel connection
+            </button>
+          </>
+        ) : drive?.connected ? (
           <>
             <p className="settings-note">
-              Auto backup to Google Drive is on — changes upload automatically.{' '}
+              Changes are backed up automatically to Google Drive.{' '}
               {drive.lastBackupAtMs > 0
                 ? `Last backup: ${new Date(drive.lastBackupAtMs).toLocaleString()}`
                 : 'First backup pending.'}
@@ -204,8 +243,8 @@ export function SettingsScreen() {
             {drive.conflict ? (
               <>
                 <p className="settings-note alert">
-                  Backup is paused — another device updated the Drive backup. Restore it here, or overwrite it with this
-                  device's data.
+                  Backup is paused because another device updated the Drive backup. Restore it here or overwrite it with
+                  this device's data.
                 </p>
                 <button type="button" className="btn" onClick={() => void doOverwriteDrive()}>
                   Overwrite Drive backup
@@ -215,7 +254,7 @@ export function SettingsScreen() {
               <>
                 <p className="settings-note alert">
                   {drive.needsSignIn
-                    ? 'Backup is paused — Google sign-in needed.'
+                    ? 'Sign in to Google to resume backups.'
                     : 'Reconnect once so backups keep working in the background without asking you to sign in.'}
                 </p>
                 <button type="button" className="btn primary" onClick={() => void doReconnect()}>
@@ -225,20 +264,19 @@ export function SettingsScreen() {
             ) : (
               drive.lastError && <p className="settings-note alert">Last attempt failed: {drive.lastError}</p>
             )}
-            <button type="button" className="btn" onClick={() => void doDriveRestore()}>
-              Restore from Drive…
-            </button>
-            <button type="button" className="btn" onClick={() => void doDisconnect()}>
-              Disconnect
-            </button>
+            <div className="btn-row">
+              <button type="button" className="btn" onClick={() => void doDriveRestore()}>
+                Restore from Drive…
+              </button>
+              <button type="button" className="btn" onClick={() => void doDisconnect()}>
+                Disconnect
+              </button>
+            </div>
           </>
         ) : (
           <>
-            <p className="settings-note">
-              Back up automatically to your Google Drive (hidden app folder). Sign in once — on a new device, sign in
-              with the same account to restore everything.
-            </p>
-            <button type="button" className="btn primary" onClick={() => void doConnect()}>
+            <p className="settings-note">Back up automatically and restore on another device.</p>
+            <button type="button" className={exportStale ? 'btn' : 'btn primary'} onClick={() => void doConnect()}>
               Connect Google Drive
             </button>
             {showRevokeHint && (
@@ -255,28 +293,33 @@ export function SettingsScreen() {
       </section>
 
       <section className="settings-group">
-        <h2>Storage</h2>
+        <div className="settings-heading">
+          <h2>Storage</h2>
+          <span className={`storage-status${persisted == null ? '' : persisted ? ' protected' : ' unprotected'}`}>
+            {persisted == null ? 'Checking…' : persisted ? 'Protected' : 'Not protected'}
+          </span>
+        </div>
         <p className="settings-note">
-          {weekCount ?? '…'} weeks stored. {usage}
-          <br />
-          Persistent storage: {persisted == null ? 'unknown' : persisted ? 'granted' : 'not granted'} — this is a
-          request, not a guarantee. Install to home screen and keep exports.
+          {weekCount ?? '…'} weeks stored{usage ? ` · ${usage}` : ''}
         </p>
         {persisted === false && (
-          <button type="button" className="btn" onClick={() => void requestPersist()}>
-            Request persistent storage
-          </button>
+          <>
+            <p className="settings-note">The browser may clear this data.</p>
+            <button type="button" className="btn" onClick={() => void requestPersist()}>
+              Ask browser to keep data
+            </button>
+          </>
         )}
       </section>
 
-      <section className="settings-group">
+      <section className="settings-group danger-group">
         <h2>Danger zone</h2>
+        <p className="settings-note">Erases every logged week and restores the original Mesocycle 9 plan.</p>
         <button type="button" className="btn danger" onClick={() => void doReset()}>
-          Reset to seed
+          Reset all data
         </button>
       </section>
 
-      {status && <p className="status-line">{status}</p>}
       <p className="version-line">Benchpress v2.0.0 · local-first · offline</p>
     </div>
   )
