@@ -179,4 +179,20 @@ describe('progressionBadges', () => {
     expect(b.lastReps).toEqual([8, 8, 8])
     expect(b.progress).toBe(true)
   })
+
+  it('does not suggest an increase when a warmup without a target matches last week', () => {
+    const first = ex({ name: 'shoulder warmup', setReps: [12, 12, 12], weightText: '5' })
+    const repeated = ex({ name: first.name, sourceId: first.id, setReps: [12, 12, 12], weightText: '5' })
+    const next = ex({ name: first.name, sourceId: repeated.id })
+    const w1 = week([{ dayOfWeek: 0, exercises: [first] }], { id: '2026-11-30', prevWeekId: null })
+    const w2 = week([{ dayOfWeek: 0, exercises: [repeated] }], { id: '2026-12-07', prevWeekId: w1.id })
+    const w3 = week([{ dayOfWeek: 0, exercises: [next] }], { id: '2026-12-14', prevWeekId: w2.id })
+
+    expect(progressionBadges(w3, [w2, w1]).get(next.id)).toEqual({
+      matched: true,
+      progress: false,
+      lastWeightText: '5',
+      lastReps: [12, 12, 12],
+    })
+  })
 })

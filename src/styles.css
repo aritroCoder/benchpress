@@ -345,6 +345,10 @@ select:focus {
   margin: 2px 0 0;
   line-height: 1.45;
 }
+.card-fold-btn .card-desc {
+  display: block;
+  margin-top: 4px;
+}
 
 .wt-field {
   display: flex;
