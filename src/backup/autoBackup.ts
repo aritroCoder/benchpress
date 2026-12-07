@@ -194,7 +194,7 @@ export async function fetchRemoteBackup(known?: RemoteBackup): Promise<FetchedBa
   return { weeks, exportedAtMs: remote.exportedAtMs, fileId: remote.fileId }
 }
 
-/** Replace local data with the fetched backup. Caller confirms + takes the local safety export first. */
+/** Replace local data with the validated Drive backup after the user confirms. */
 export async function applyDriveRestore(r: FetchedBackup): Promise<void> {
   const restoredAt = Date.now()
   await importData(r.weeks)

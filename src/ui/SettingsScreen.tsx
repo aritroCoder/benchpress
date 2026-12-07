@@ -99,8 +99,6 @@ export function SettingsScreen({ theme, onThemeChange }: {
       setStatus('No backup found in Drive.')
       return
     }
-    // same safety net as file import: local download of current data before replacing
-    downloadJson(await exportData(), `benchpress-pre-restore-backup-${isoLocalDate(new Date())}.json`)
     await applyDriveRestore(r)
     setStatus(`Restored ${r.weeks.length} weeks from Drive.`)
   }
