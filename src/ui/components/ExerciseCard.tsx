@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AnimatePresence, motion } from 'motion/react'
+import { motion } from 'motion/react'
 import type { Exercise } from '../../domain/types'
 import type { BadgeInfo } from '../../domain/progression'
 import { metProgression } from '../../domain/progression'
@@ -100,24 +100,17 @@ export function ExerciseCard({ weekId, ex, badge, editable, autofillWeight = fal
   const [folded, setFolded] = useState(startFolded && allLogged)
   const isFolded = folded && allLogged
 
-  const [celebrate, setCelebrate] = useState(met)
   const interacted = useRef(false)
   const prevMet = useRef(met)
 
-  // Celebrate only after `met` has HELD for a moment: tap-to-fill logs the top of
-  // the range optimistically, so the user may be about to adjust down to their real
-  // reps. Firing instantly would celebrate sets they didn't do.
+  // Give the lifter time to adjust a one-tap count before vibrating.
   useEffect(() => {
     const was = prevMet.current
     prevMet.current = met
     if (met && !was && interacted.current) {
-      const confirm = setTimeout(() => {
-        haptics.progress()
-        setCelebrate(true)
-      }, 1200)
-      return () => clearTimeout(confirm) // met dropped back below top → cancel
+      const confirm = setTimeout(() => haptics.progress(), 1200)
+      return () => clearTimeout(confirm)
     }
-    setCelebrate(met)
   }, [met])
 
   // Tapping a logged count opens it for typing; emptying the field clears the set.
@@ -228,76 +221,64 @@ export function ExerciseCard({ weekId, ex, badge, editable, autofillWeight = fal
   const addWeightDue =
     !!badge?.progress && (!editable || ex.weightText.trim() === '' || ex.weightText === lastWeight)
 
-  const status = celebrate ? (
-    <motion.span
-      key="earned"
-      className="pill pill-earned"
-      initial={{ opacity: 0, scale: 0.9 }}
-      animate={{ opacity: 1, scale: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: 0.22, ease: 'easeOut' }}
-    >
+  const progressionNote = target
+    ? `Progression requires ${target.sets} × ${target.repHigh} reps.`
+    : 'Add a rep target in Plan to track progression.'
+  const showProgressionNote = allLogged && !met
+
+  const status = met ? (
+    <span className={isFolded ? 'pill pill-earned soft' : 'pill pill-earned'}>
       <ArrowUp size={10} /> Progression earned
-    </motion.span>
+    </span>
   ) : allLogged ? (
-    <motion.span key="done" className="pill pill-done" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={fade}>
+    <span className="pill pill-done">
       <Check size={11} /> Done
-    </motion.span>
+    </span>
   ) : (
-    <motion.span key="count" className="pill pill-count" initial={false} animate={{ opacity: 1 }}>
+    <span className="pill pill-count">
       {loggedCount}/{ex.setReps.length}
-    </motion.span>
+    </span>
   )
 
   return (
     <div
-      className={`card${current && !allLogged ? ' current' : ''}${celebrate && !isFolded ? ' card-met' : ''}${allLogged ? ' card-done' : ''}${isFolded ? ' folded' : ''}`}
-      aria-label={`${ex.name}: ${loggedCount} of ${ex.setReps.length} sets logged${celebrate ? ', progression earned' : ''}`}
+      className={`card${current && !allLogged ? ' current' : ''}${met && !isFolded ? ' card-met' : ''}${allLogged ? ' card-done' : ''}${isFolded ? ' folded' : ''}`}
+      aria-label={`${ex.name}: ${loggedCount} of ${ex.setReps.length} sets logged${met ? ', progression earned' : ''}`}
       role="group"
     >
       {isFolded ? (
         <button type="button" className="card-fold-btn" aria-expanded={false} onClick={() => setFolded(false)}>
           <span className="card-head">
             <h3>{ex.name}</h3>
-            {celebrate ? (
-              <span className="pill pill-earned soft">
-                <ArrowUp size={10} /> Progression earned
-              </span>
-            ) : (
-              <span className="pill pill-done">
-                <Check size={11} /> Done
-              </span>
-            )}
+            {status}
             <Chevron open={false} />
           </span>
           <span className="card-summary">
             <span className="card-summary-reps">{ex.setReps.join(' · ')} reps</span>
             {ex.weightText.trim() !== '' && ex.weightText.trim() !== '0' && <span>· Weight {ex.weightText}</span>}
           </span>
+          {showProgressionNote && <span className="card-desc">{progressionNote}</span>}
         </button>
       ) : allLogged ? (
         <button type="button" className="card-head card-head-btn" aria-expanded onClick={() => setFolded(true)}>
           <h3>{ex.name}</h3>
-          <AnimatePresence mode="wait" initial={false}>
-            {status}
-          </AnimatePresence>
+          {status}
           <Chevron open />
         </button>
       ) : (
         <div className="card-head">
           <h3>{ex.name}</h3>
-          <AnimatePresence mode="wait" initial={false}>
-            {status}
-          </AnimatePresence>
+          {status}
         </div>
       )}
       <span className="sr-only" role="status">
-        {celebrate ? `${ex.name}: progression earned` : ''}
+        {met ? `${ex.name}: progression earned` : ''}
       </span>
 
       {!isFolded && (
         <>
           {ex.description && <p className="card-desc">{ex.description}</p>}
+          {showProgressionNote && <p className="card-desc">{progressionNote}</p>}
 
           {editable ? (
             <label className="wt-field">
