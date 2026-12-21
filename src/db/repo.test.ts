@@ -197,9 +197,9 @@ describe('export / import / reset', () => {
   it('round-trips through validateImport + importData', async () => {
     await importData(seedData)
     const w2 = (await db.weeks.get('2026-07-13'))!
-    await setWeightText('2026-07-13', w2.days[0].exercises[0].id, 'test-weight')
+    await setWeightText('2026-07-13', w2.days[0].exercises[0].id, 'test-weight', 'lb')
     const dump = await exportData()
-    expect(dump.version).toBe(1)
+    expect(dump.version).toBe(2)
     await resetWorkouts(new Date(2026, 6, 15))
     expect(await db.weeks.count()).toBe(1)
     const fresh = (await db.weeks.get('2026-07-13'))!
@@ -208,7 +208,17 @@ describe('export / import / reset', () => {
     await importData(weeks)
     const restored = (await db.weeks.get('2026-07-13'))!
     expect(restored.days[0].exercises[0].weightText).toBe('test-weight')
+    expect(restored.days[0].exercises[0].weightUnit).toBe('lb')
+    expect('weightUnit' in restored.days[0].exercises[1]).toBe(false) // legacy record stays unitless (= kg)
     expect(await db.weeks.count()).toBe(2)
+  })
+
+  it('validateImport accepts version 1 backups and rejects unknown units', async () => {
+    await importData(seedData)
+    const dump = JSON.parse(JSON.stringify(await exportData()))
+    expect(validateImport({ ...dump, version: 1 })).toHaveLength(dump.weeks.length)
+    dump.weeks[0].days[0].exercises[0].weightUnit = 'stone'
+    expect(() => validateImport(dump)).toThrow(/weightUnit/)
   })
 
   it('validateImport rejects malformed backups', async () => {

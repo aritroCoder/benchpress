@@ -24,6 +24,8 @@ import {
 import { hasSession, type RemoteBackup } from '../backup/drive'
 import { IssueReport } from './components/IssueReport'
 import type { ThemePreference } from './theme'
+import { UNIT_LABEL } from '../domain/weight'
+import { setWeightUnit, useWeightUnit } from './weightUnit'
 
 const themes = [
   { value: 'system', label: 'System' },
@@ -55,6 +57,7 @@ export function SettingsScreen({ theme, onThemeChange }: {
   const weekCount = useLiveQuery(() => db.weeks.count(), [])
   const lastExport = useLiveQuery(() => getLastExportAt(), [])
   const drive = useLiveQuery(() => getDriveState(), [])
+  const unit = useWeightUnit()
 
   useEffect(() => {
     void navigator.storage?.persisted?.().then(setPersisted)
@@ -208,6 +211,26 @@ export function SettingsScreen({ theme, onThemeChange }: {
             </label>
           ))}
         </div>
+      </section>
+
+      <section className="settings-group">
+        <h2 id="unit-heading">Weight unit</h2>
+        <div className="btn-row theme-options" role="radiogroup" aria-labelledby="unit-heading">
+          {(['kg', 'lb'] as const).map((value) => (
+            <label key={value}>
+              <input
+                className="sr-only"
+                type="radio"
+                name="weight-unit"
+                value={value}
+                checked={unit === value}
+                onChange={() => setWeightUnit(value)}
+              />
+              <span className="btn">{UNIT_LABEL[value]}</span>
+            </label>
+          ))}
+        </div>
+        <p className="settings-note">All weights are shown in this unit, whichever unit they were entered in.</p>
       </section>
 
       <section className="settings-group">

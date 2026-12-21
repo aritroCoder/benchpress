@@ -1,10 +1,13 @@
 import { db } from './db'
-import { WEEKS_PER_MESO, type Day, type Exercise, type Week } from '../domain/types'
+import { WEEKS_PER_MESO, type Day, type Exercise, type Week, type WeightUnit } from '../domain/types'
 import { DAY_NAMES, parseIso, dayOfWeekMon0, isoLocalDate, mondayOf } from '../domain/dates'
 import { generateNextWeek, rolloverPlan } from '../domain/rollover'
 import { parseTarget } from '../domain/target'
+import { carriedWeight } from '../domain/weight'
 
-export const EXPORT_VERSION = 1
+/** 2 added weight units. Bumped so an older app rejects these backups instead of reading lbs as kg. */
+export const EXPORT_VERSION = 2
+const IMPORTABLE_VERSIONS = [1, 2]
 
 function blankWeek(today: Date): Week {
   const startDate = mondayOf(today)
@@ -99,9 +102,11 @@ export const removeSetSlot = (weekId: string, exerciseId: string) =>
     if (ex.setReps.length > 1) ex.setReps.pop()
   })
 
-export const setWeightText = (weekId: string, exerciseId: string, text: string) =>
+export const setWeightText = (weekId: string, exerciseId: string, text: string, unit: WeightUnit) =>
   withWeek(weekId, (w) => {
-    findEx(w, exerciseId).weightText = text
+    const ex = findEx(w, exerciseId)
+    ex.weightText = text
+    ex.weightUnit = unit
   })
 
 export const setExerciseName = (weekId: string, exerciseId: string, name: string) =>
@@ -175,7 +180,7 @@ export const copyExercisesToDay = (weekId: string, exerciseIds: string[], target
           description: ex.description,
           setReps: new Array<number | null>(Math.max(ex.setReps.length, 1)).fill(null),
           weightText: '',
-          prevWeightText: ex.weightText || ex.prevWeightText,
+          ...carriedWeight(ex),
         })
       }
     }
@@ -242,9 +247,12 @@ export function validateImport(data: unknown): Week[] {
     typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= maxTs ? v : fail(`bad ${what}`)
   const text = (v: unknown, what: string): string =>
     typeof v === 'string' && v.length <= MAX_TEXT ? v : fail(`bad ${what}`)
+  // absent (version 1 backups, pre-unit records) stays absent and reads as kg
+  const unit = (v: unknown, what: string): { [k: string]: WeightUnit } =>
+    v === undefined ? {} : v === 'kg' || v === 'lb' ? { [what]: v } : fail(`bad ${what}`)
 
   if (!isObj(data)) fail('not an object')
-  if (data.version !== EXPORT_VERSION) fail(`unsupported version ${String(data.version)}`)
+  if (!IMPORTABLE_VERSIONS.includes(data.version as number)) fail(`unsupported version ${String(data.version)}`)
   if (!Array.isArray(data.weeks) || data.weeks.length === 0) fail('no weeks')
   ts(data.exportedAtMs, 'exportedAtMs')
   const weekIds = new Set<string>()
@@ -290,7 +298,9 @@ export function validateImport(data: unknown): Week[] {
                 : fail(`week ${id}: bad rep value ${String(r)}`),
             ),
             weightText: text(ex.weightText, `week ${id}: exercise weights`),
+            ...unit(ex.weightUnit, 'weightUnit'),
             prevWeightText: text(ex.prevWeightText, `week ${id}: exercise weights`),
+            ...unit(ex.prevWeightUnit, 'prevWeightUnit'),
           }
         }),
       }

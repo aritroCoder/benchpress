@@ -4,9 +4,11 @@ import type { Exercise } from '../../domain/types'
 import type { BadgeInfo } from '../../domain/progression'
 import { metProgression } from '../../domain/progression'
 import { parseTarget } from '../../domain/target'
+import { convertWeightText, UNIT_LABEL } from '../../domain/weight'
 import { addSetSlot, removeSetSlot, setRep, setWeightText } from '../../db/repo'
 import { haptics } from '../haptics'
 import { useTextField } from '../useTextField'
+import { useWeightUnit } from '../weightUnit'
 
 const fade = { duration: 0.16, ease: 'easeOut' } as const
 
@@ -126,14 +128,17 @@ export function ExerciseCard({ weekId, ex, badge, editable, autofillWeight = fal
   const refocus = (i: number, sel: string) =>
     requestAnimationFrame(() => rowsRef.current?.children[i]?.querySelector<HTMLElement>(sel)?.focus())
 
-  const weight = useTextField(ex.weightText, (v) => void setWeightText(weekId, ex.id, v))
+  const unit = useWeightUnit()
+  const weightShown = convertWeightText(ex.weightText, ex.weightUnit, unit)
+  const weight = useTextField(weightShown, (v) => void setWeightText(weekId, ex.id, v, unit))
 
-  // Weight defaults to last week's weight as a real (editable, committed) value.
+  // Weight defaults to last week's weight as a real (editable, committed) value,
+  // copied verbatim with its unit so the carry-over never accumulates rounding.
   const autofilled = useRef(false)
   useEffect(() => {
     if (!autofilled.current && editable && autofillWeight && ex.weightText === '' && badge?.lastWeightText) {
       autofilled.current = true
-      weight.onChange(badge.lastWeightText)
+      void setWeightText(weekId, ex.id, badge.lastWeightText, badge.lastWeightUnit ?? 'kg')
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editable, autofillWeight, ex.weightText, badge?.lastWeightText])
@@ -216,10 +221,10 @@ export function ExerciseCard({ weekId, ex, badge, editable, autofillWeight = fal
     />
   )
 
-  const lastWeight = badge?.lastWeightText ?? ''
+  const lastWeight = badge ? convertWeightText(badge.lastWeightText, badge.lastWeightUnit, unit) : ''
   // the cue holds until a non-empty, different weight is saved
   const addWeightDue =
-    !!badge?.progress && (!editable || ex.weightText.trim() === '' || ex.weightText === lastWeight)
+    !!badge?.progress && (!editable || ex.weightText.trim() === '' || weightShown === lastWeight)
 
   const progressionNote = target
     ? `Progression requires ${target.sets} × ${target.repHigh} reps.`
@@ -255,7 +260,11 @@ export function ExerciseCard({ weekId, ex, badge, editable, autofillWeight = fal
           </span>
           <span className="card-summary">
             <span className="card-summary-reps">{ex.setReps.join(' · ')} reps</span>
-            {ex.weightText.trim() !== '' && ex.weightText.trim() !== '0' && <span>· Weight {ex.weightText}</span>}
+            {ex.weightText.trim() !== '' && ex.weightText.trim() !== '0' && (
+              <span>
+                · Weight ({UNIT_LABEL[unit]}) {weightShown}
+              </span>
+            )}
           </span>
           {showProgressionNote && <span className="card-desc">{progressionNote}</span>}
         </button>
@@ -282,7 +291,7 @@ export function ExerciseCard({ weekId, ex, badge, editable, autofillWeight = fal
 
           {editable ? (
             <label className="wt-field">
-              <span className="wt-label">Weight</span>
+              <span className="wt-label">Weight ({UNIT_LABEL[unit]})</span>
               <input
                 className={addWeightDue ? 'wt-input due' : 'wt-input'}
                 aria-describedby={addWeightDue ? `${ex.id}-wt-hint` : undefined}
@@ -298,7 +307,7 @@ export function ExerciseCard({ weekId, ex, badge, editable, autofillWeight = fal
           ) : (
             ex.weightText && (
               <p className="wt-static">
-                <span className="wt-label">Weight</span> {ex.weightText}
+                <span className="wt-label">Weight ({UNIT_LABEL[unit]})</span> {weightShown}
               </p>
             )
           )}

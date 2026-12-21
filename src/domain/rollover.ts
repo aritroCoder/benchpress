@@ -2,6 +2,7 @@ import type { Week } from './types'
 import { WEEKS_PER_MESO } from './types'
 import { addDaysIso, isoLocalDate, mondayOf } from './dates'
 import { parseTarget } from './target'
+import { carriedWeight } from './weight'
 
 /**
  * Which week (if any) should be generated, given the latest tracked week and today.
@@ -33,7 +34,7 @@ export function generateNextWeek(src: Week, startDate: string, now: number): Wee
         description: ex.description,
         setReps: new Array<number | null>(Math.max(parseTarget(ex.description)?.sets ?? 3, 1)).fill(null),
         weightText: '',
-        prevWeightText: ex.weightText || ex.prevWeightText,
+        ...carriedWeight(ex),
       })),
     })),
     createdAt: now,

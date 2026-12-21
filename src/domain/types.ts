@@ -1,3 +1,5 @@
+export type WeightUnit = 'kg' | 'lb'
+
 export interface Exercise {
   id: string
   /** id of the prev-week exercise this was copied from at generation time */
@@ -8,8 +10,12 @@ export interface Exercise {
   setReps: (number | null)[]
   /** one free-text weight per exercise, e.g. "12.5+12.5, large barbell" */
   weightText: string
+  /** unit weightText was typed in; absent on records from before units existed, which are kg */
+  weightUnit?: WeightUnit
   /** snapshot written at generation/seed time; display fallback only, never rewritten */
   prevWeightText: string
+  /** unit of prevWeightText; absent = kg */
+  prevWeightUnit?: WeightUnit
 }
 
 export interface Day {

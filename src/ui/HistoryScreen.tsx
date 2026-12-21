@@ -5,7 +5,9 @@ import { db } from '../db/db'
 import type { Week } from '../domain/types'
 import { DAY_NAMES, mondayOf, todayDate, weekDateRange } from '../domain/dates'
 import { prevChain, progressionBadges } from '../domain/progression'
+import { convertWeightText } from '../domain/weight'
 import { ExerciseCard } from './components/ExerciseCard'
+import { useWeightUnit } from './weightUnit'
 
 function loggedDayCount(w: Week): number {
   return w.days.filter((d) => d.exercises.some((e) => e.setReps.some((r) => r != null))).length
@@ -13,6 +15,7 @@ function loggedDayCount(w: Week): number {
 
 function WeekDetail({ week, weeks }: { week: Week; weeks: Week[] }) {
   const [editing, setEditing] = useState(false)
+  const unit = useWeightUnit()
   const badges = useMemo(() => progressionBadges(week, prevChain(week, weeks)), [week, weeks])
   const days = week.days.filter((d) => d.exercises.length > 0)
 
@@ -70,7 +73,7 @@ function WeekDetail({ week, weeks }: { week: Week; weeks: Week[] }) {
                           ))
                         : 'Not logged'}
                     </span>
-                    {ex.weightText && <span className="detail-wt">{ex.weightText}</span>}
+                    {ex.weightText && <span className="detail-wt">{convertWeightText(ex.weightText, ex.weightUnit, unit)}</span>}
                   </div>
                 )
               })}

@@ -1,5 +1,6 @@
-import type { Exercise, Week } from './types'
+import type { Exercise, Week, WeightUnit } from './types'
 import { parseTarget } from './target'
+import { carriedWeight } from './weight'
 
 export function normName(s: string): string {
   return s.trim().toLowerCase().replace(/\s+/g, ' ')
@@ -23,6 +24,8 @@ export interface BadgeInfo {
   progress: boolean
   /** best-known previous weight for display ("last:") */
   lastWeightText: string
+  /** unit of lastWeightText; absent = kg */
+  lastWeightUnit?: WeightUnit
   /** previous week's logged reps (lineage or match), for per-set "last N" ghosts */
   lastReps: (number | null)[] | null
 }
@@ -65,7 +68,13 @@ export function progressionBadges(week: Week, chain: Week[]): Map<string, BadgeI
 
   if (!prevWeek) {
     for (const { ex } of current) {
-      result.set(ex.id, { matched: false, progress: false, lastWeightText: ex.prevWeightText, lastReps: null })
+      result.set(ex.id, {
+        matched: false,
+        progress: false,
+        lastWeightText: ex.prevWeightText,
+        lastWeightUnit: ex.prevWeightUnit,
+        lastReps: null,
+      })
     }
     return result
   }
@@ -135,10 +144,13 @@ export function progressionBadges(week: Week, chain: Week[]): Map<string, BadgeI
         lastReps = o.lastReps
       }
     }
+    const carried = prevEx ? carriedWeight(prevEx) : null
+    const last = carried?.prevWeightText ? carried : ex
     result.set(ex.id, {
       matched,
       progress,
-      lastWeightText: prevEx ? prevEx.weightText || prevEx.prevWeightText || ex.prevWeightText : ex.prevWeightText,
+      lastWeightText: last.prevWeightText,
+      lastWeightUnit: last.prevWeightUnit,
       lastReps,
     })
   }
