@@ -117,8 +117,28 @@ describe('backup engine', () => {
     expect(m.uploadBackup).not.toHaveBeenCalled()
 
     await backupNow(true)
+    expect(m.getToken).toHaveBeenLastCalledWith(true) // the user's tap may need to sign in again
     expect(m.uploadBackup).toHaveBeenCalledWith(expect.any(String), 'remote-1', expect.anything())
     expect((await getDriveState()).conflict).toBe(false)
+  })
+
+  it("a run queued behind another tab's backup reads its upload as ours, not a conflict", async () => {
+    await connectedAs({ remoteExportedAtMs: 100, lastBackupAtMs: 100 })
+    let release!: () => Promise<void>
+    const request = vi.fn((_name: string, cb: () => Promise<void>) => new Promise<void>((r) => (release = () => cb().then(r))))
+    vi.stubGlobal('navigator', { onLine: true, locks: { request } })
+    const queued = backupNow()
+    expect(request).toHaveBeenCalledWith('benchpress-drive-backup', expect.any(Function))
+
+    // the other tab, holding the lock, uploads and records it in the shared state
+    const otherTabStamp = Date.now() + 1
+    await connectedAs({ remoteExportedAtMs: otherTabStamp, lastBackupAtMs: otherTabStamp })
+    m.findBackupFile.mockResolvedValue({ fileId: 'remote-1', exportedAtMs: otherTabStamp, sizeBytes: 10 })
+
+    await release()
+    await queued
+    expect((await getDriveState()).conflict).toBe(false)
+    expect(m.uploadBackup).not.toHaveBeenCalled()
   })
 
   it('overwrites its own last upload without asking', async () => {

@@ -86,19 +86,24 @@ async function accountToken(interactive: boolean): Promise<string> {
   return token
 }
 
-let running = false
-
 /** `force` overwrites the Drive copy even if another device wrote it (user chose this device's data). */
 export async function backupNow(force = false): Promise<void> {
-  if (running) return // a mutation during the run re-triggers via liveQuery, nothing is lost
-  running = true
+  // Other tabs/PWA windows share this IndexedDB and get the same change events, so they back up at the
+  // same moment; unserialized, one sees the other's fresh upload as "another device" and pauses.
+  // Queued runs re-read state, so a duplicate finds nothing dirty and returns.
+  // ponytail: browsers without Web Locks run unserialized and can still hit the false conflict
+  await (navigator.locks ? navigator.locks.request('benchpress-drive-backup', () => runBackup(force)) : runBackup(force))
+}
+
+async function runBackup(force: boolean): Promise<void> {
   try {
     const st = await getDriveState()
     if (!st.connected || (st.conflict && !force)) return
     const data = await exportData()
     if (!force && !isDirty(data.weeks, st.lastBackupAtMs)) return
     if (!navigator.onLine) return // the 'online' listener reschedules
-    const token = await accountToken(false)
+    // force only comes from a tap, so it may open the sign-in popup
+    const token = await accountToken(force)
     const remote = await findBackupFile(token)
     // ponytail: check-then-write, two devices uploading within the same second can still race
     if (!force && remote && remote.exportedAtMs !== (st.remoteExportedAtMs ?? st.lastBackupAtMs)) {
@@ -119,8 +124,6 @@ export async function backupNow(force = false): Promise<void> {
       needsSignIn: e instanceof AuthError,
       lastError: e instanceof Error ? e.message : String(e),
     })
-  } finally {
-    running = false
   }
 }
 

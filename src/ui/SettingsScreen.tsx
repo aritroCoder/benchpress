@@ -150,7 +150,9 @@ export function SettingsScreen({ theme, onThemeChange }: {
     setStatus('')
     await backupNow(true)
     const st = await getDriveState()
-    setStatus(st.lastError ?? "Drive backup replaced with this device's data.")
+    setStatus(
+      st.lastError ?? (st.conflict ? 'Drive backup not replaced. Check your connection and try again.' : "Drive backup replaced with this device's data."),
+    )
   }
 
   const doReconnect = async () => {
@@ -271,6 +273,12 @@ export function SettingsScreen({ theme, onThemeChange }: {
                   Backup is paused because another device updated the Drive backup. Restore it here or overwrite it with
                   this device's data.
                 </p>
+                {drive.lastError && <p className="settings-note alert">Last attempt failed: {drive.lastError}</p>}
+                {drive.needsSignIn && (
+                  <button type="button" className="btn primary" onClick={() => void doReconnect()}>
+                    Reconnect
+                  </button>
+                )}
                 <button type="button" className="btn" onClick={() => void doOverwriteDrive()}>
                   Overwrite Drive backup
                 </button>
